@@ -714,8 +714,19 @@ export async function authorizeSquareDeposit(input: {
     buyer_email_address: input.email || undefined,
   });
   const payment = result.payment;
-  if (!ok || !payment?.id || payment.status !== "APPROVED") throw new AppError(declineMessage(result.errors), 402);
+  if (!ok || !payment?.id || payment.status !== "APPROVED") {
+    // Log Square's reason (codes only, never card data) so failures can be diagnosed.
+    console.error("Square deposit authorization refused", JSON.stringify({
+      http_ok: ok, status: payment?.status || null,
+      errors: (result.errors || []).map((error) => ({ code: error.code, category: error.category, detail: error.detail })),
+    }));
+    throw new AppError(declineMessage(result.errors), 402);
+  }
   if (payment.amount_money?.amount !== input.amountCents || payment.amount_money?.currency !== "USD" || payment.location_id !== locationId) {
+    console.error("Square deposit authorization did not match the request", JSON.stringify({
+      amount: payment.amount_money?.amount, expected: input.amountCents, currency: payment.amount_money?.currency,
+      location_matches: payment.location_id === locationId,
+    }));
     await cancelSquarePayment(payment.id).catch(() => {});
     throw new AppError("We couldn't process this card. You have not been charged. Please try again.", 402);
   }
