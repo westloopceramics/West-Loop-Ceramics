@@ -10,6 +10,7 @@ import {
 import { BookingDatePicker } from "./BookingDatePicker";
 import { visitor, track, confirmedConversion } from "./Tracking";
 import { bookingDestination } from "@/lib/booking-handoff";
+import { SquareCardField, type SquareCardConfig, type SquareCardHandle } from "./SquareCardField";
 import {
   bookingAddOns,
   bookingCartSelection,
@@ -44,6 +45,7 @@ export function BookingWizard({
   initialPackage,
   admin = false,
   paymentsEnabled = false,
+  cardPayment = null,
   lead,
   onComplete,
 }: {
@@ -53,6 +55,7 @@ export function BookingWizard({
   initialPackage?: string;
   admin?: boolean;
   paymentsEnabled?: boolean;
+  cardPayment?: SquareCardConfig | null;
   lead?: { id: string; name: string; email: string; phone: string };
   onComplete?: () => void;
 }) {
@@ -90,6 +93,7 @@ export function BookingWizard({
     [loading, setLoading] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const cardField = useRef<SquareCardHandle>(null);
   const key = useRef({ body: "", id: "" }),
     started = useRef(false),
     stepHeading = useRef<HTMLHeadingElement>(null),
@@ -117,7 +121,8 @@ export function BookingWizard({
     deposit =
       !quoteBased && paymentsEnabled && price !== null
         ? Math.round((price * business.deposit_percent) / 100)
-        : 0;
+        : 0,
+    payFirst = !admin && deposit > 0 && Boolean(cardPayment);
   function toggleService(selected: Service) {
     setDraft((current) => {
       const removing = current.services.some((choice) => choice.service_id === selected.id);
@@ -214,7 +219,24 @@ export function BookingWizard({
       const body = JSON.stringify(base);
       if (key.current.body !== body)
         key.current = { body, id: crypto.randomUUID() };
-      const payload = { ...base, request_key: key.current.id };
+      let payment: { source_id: string } | undefined;
+      if (payFirst) {
+        try {
+          payment = {
+            source_id: await cardField.current!.tokenize({
+              amount: (deposit / 100).toFixed(2),
+              givenName: draft.first_name,
+              familyName: draft.last_name,
+              email: draft.email,
+              phone: draft.phone,
+            }),
+          };
+        } catch (cardError) {
+          setError(cardError instanceof Error ? cardError.message : "Check your card details and try again.");
+          return;
+        }
+      }
+      const payload = { ...base, request_key: key.current.id, ...(payment ? { payment } : {}) };
       if (!admin) track("booking_submitted", { service_ids: draft.services.map((choice) => choice.service_id) });
       const res = await fetch(admin ? "/api/manage" : "/api/book", {
         method: "POST",
@@ -224,12 +246,18 @@ export function BookingWizard({
         ),
       });
       const result = await res.json();
-      if (!res.ok || result.ok === false)
+      if (!res.ok || result.ok === false) {
+        // Card and price problems carry a customer-safe message from the server.
+        if (!admin && [402, 409].includes(res.status) && result.error) {
+          setError(result.error);
+          return;
+        }
         throw Error(
           admin
             ? result.error || "We couldn't reserve this time. Please try again."
             : "Something went wrong while creating your appointment. Please try again.",
         );
+      }
       if (admin) {
         onComplete?.();
         return;
@@ -513,6 +541,12 @@ export function BookingWizard({
               <label className="booking-consent optional"><input type="checkbox" checked={draft.marketing_sms} onChange={(e) => set("marketing_sms", e.target.checked)} /><span><strong>Optional promotional texts</strong>I agree to recurring promotional texts. Consent is optional and not a condition of purchase. Message and data rates may apply. Reply STOP to opt out.</span></label>
               <label className="booking-consent required"><input type="checkbox" required checked={draft.terms} onChange={(e) => set("terms", e.target.checked)} /><span><strong>Required to reserve</strong>{admin ? "The customer agrees to" : "I agree to"} the <a className="text-link" href="/service-rules" target="_blank">service terms</a> and <a className="text-link" href="/privacy-notice" target="_blank">privacy notice</a>, and to appointment-related messages.</span></label>
             </div>
+            {payFirst && cardPayment && (
+              <>
+                <h3 className="booking-details-heading">PAY DEPOSIT</h3>
+                <SquareCardField config={cardPayment} ref={cardField} />
+              </>
+            )}
           </>
         )}
         {error && (
@@ -538,11 +572,15 @@ export function BookingWizard({
           )}
           <button className="button" disabled={busy || !services.length}>
             {busy
-              ? deposit > 0
+              ? payFirst
+                ? "Processing payment..."
+                : deposit > 0
                 ? "Opening secure payment..."
                 : "Sending request..."
               : step === 4
-                ? deposit > 0
+                ? payFirst
+                  ? `PAY ${money(deposit)} DEPOSIT & BOOK`
+                  : deposit > 0
                   ? "CONTINUE TO SECURE PAYMENT"
                   : quoteBased
                     ? "REQUEST A QUOTE & APPOINTMENT"
@@ -553,7 +591,9 @@ export function BookingWizard({
         <p className="small-note">
           {quoteBased
             ? "No payment is collected now. We will inspect the vehicle and confirm the service scope and final quote with you."
-            : deposit > 0
+            : payFirst
+              ? `A ${business.deposit_percent}% deposit of ${money(deposit)} is charged now to reserve this time. The remaining balance is due at your appointment.`
+              : deposit > 0
               ? `A ${business.deposit_percent}% deposit of ${money(deposit)} is required to confirm this appointment. Card details are entered securely at checkout.`
               : "No card details are required right now. Payment details are confirmed with your appointment."}
         </p>
