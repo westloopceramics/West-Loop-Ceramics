@@ -24,6 +24,7 @@ type PaymentRow = {
   status: string;
   kind: PaymentKind;
   checkout_url: string;
+  metadata?: { pay_first?: boolean } & Record<string, unknown>;
 };
 type SquareRefund = {
   id?: string;
@@ -340,6 +341,20 @@ async function completePayment(
     // ends. Preserve that payment without inviting the customer to attend.
     await q("UPDATE wl.messages SET status='cancelled' WHERE booking_id=$1 AND purpose='reminder' AND status IN ('queued','failed','skipped')", [b.id]);
   } else {
+    if (p.metadata?.pay_first) {
+      // Pay-first bookings skip the "request" messages at creation. Alert the
+      // studio now, once, without sending the customer a request message.
+      await enqueueBooking(q, b, s, token, "booking_request", "", ["email"], "business");
+      const customer = (await q<{ email: string; phone: string }>("SELECT email,phone FROM wl.customers WHERE id=$1", [b.customer_id])).rows[0];
+      await enqueue(q, {
+        key: "meta:booking:" + b.id,
+        channel: "meta",
+        recipient: s.meta_dataset_id || s.meta_pixel_id,
+        body: JSON.stringify(metaEvent("Schedule", "booking:" + b.id, { ...customer, value: b.price_cents, url: siteUrl() + "/booking" })),
+        customerId: b.customer_id,
+        bookingId: b.id,
+      });
+    }
     await enqueueBooking(
       q,
       b,
@@ -639,4 +654,102 @@ export async function reconcileSquareBookingPayment(bookingId: string): Promise<
     }
   }
   return changed;
+}
+
+// ---------------------------------------------------------------------------
+// Pay-first deposits: the card is authorized on the booking page, the booking
+// is created, and only then is the authorization captured.
+
+type SquareApiError = { code?: string; detail?: string; category?: string };
+
+function declineMessage(errors: SquareApiError[] | undefined) {
+  const code = errors?.[0]?.code || "";
+  if (["CVV_FAILURE", "INVALID_CVV"].includes(code)) return "The security code (CVV) didn't match. Check it and try again.";
+  if (["ADDRESS_VERIFICATION_FAILURE", "INVALID_POSTAL_CODE"].includes(code)) return "The ZIP code didn't match your card. Check it and try again.";
+  if (["INVALID_EXPIRATION", "INVALID_EXPIRATION_DATE", "EXPIRATION_FAILURE", "CARD_EXPIRED"].includes(code)) return "This card's expiration date isn't valid. Check it or use another card.";
+  if (code === "INSUFFICIENT_FUNDS") return "This card was declined for insufficient funds. Please use another card.";
+  if (["CARD_DECLINED", "GENERIC_DECLINE", "CARD_NOT_SUPPORTED", "TRANSACTION_LIMIT", "CARD_DECLINED_VERIFICATION_REQUIRED"].includes(code) || errors?.[0]?.category === "PAYMENT_METHOD_ERROR")
+    return "Your card was declined. Please try another card.";
+  return "We couldn't process this card. You have not been charged. Please try again.";
+}
+
+async function squarePost<T>(path: string, body: unknown, timeoutMs = 15000) {
+  const token = await secret("square_access_token");
+  if (!token) throw new AppError("Payments are not connected. Please contact the studio.", 503);
+  const response = await fetch(squareApiBase() + path, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Square-Version": SQUARE_API_VERSION },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeoutMs),
+    cache: "no-store",
+  });
+  const result = (await response.json().catch(() => ({}))) as T & { errors?: SquareApiError[] };
+  return { ok: response.ok, result };
+}
+
+export async function authorizeSquareDeposit(input: {
+  sourceId: string;
+  verificationToken?: string;
+  amountCents: number;
+  paymentRowId: string;
+  idempotencyKey: string;
+  note: string;
+  email: string;
+}) {
+  const locationId = await secret("square_location_id");
+  if (!locationId) throw new AppError("Payments are not connected. Please contact the studio.", 503);
+  const { ok, result } = await squarePost<{ payment?: SquarePayment }>("/v2/payments", {
+    source_id: input.sourceId,
+    verification_token: input.verificationToken || undefined,
+    idempotency_key: input.idempotencyKey,
+    amount_money: { amount: input.amountCents, currency: "USD" },
+    // Authorize only. If anything fails before capture, Square releases the
+    // hold automatically after 15 minutes even if we never reach cancel.
+    autocomplete: false,
+    delay_duration: "PT15M",
+    delay_action: "CANCEL",
+    location_id: locationId,
+    reference_id: input.paymentRowId,
+    note: checkoutLabel(input.note),
+    buyer_email_address: input.email || undefined,
+  });
+  const payment = result.payment;
+  if (!ok || !payment?.id || payment.status !== "APPROVED") throw new AppError(declineMessage(result.errors), 402);
+  if (payment.amount_money?.amount !== input.amountCents || payment.amount_money?.currency !== "USD" || payment.location_id !== locationId) {
+    await cancelSquarePayment(payment.id).catch(() => {});
+    throw new AppError("We couldn't process this card. You have not been charged. Please try again.", 402);
+  }
+  return payment as SquarePayment & { id: string };
+}
+
+export async function completeSquarePayment(paymentId: string) {
+  const { ok, result } = await squarePost<{ payment?: SquarePayment }>("/v2/payments/" + encodeURIComponent(paymentId) + "/complete", {});
+  if (!ok || result.payment?.status !== "COMPLETED") throw new AppError("The payment could not be completed.", 502);
+  return result.payment;
+}
+
+export async function cancelSquarePayment(paymentId: string) {
+  const { ok } = await squarePost("/v2/payments/" + encodeURIComponent(paymentId) + "/cancel", {});
+  return ok;
+}
+
+/** Record a captured pay-first deposit through the same path as Square's webhook. */
+export async function settleSquareDeposit(evidence: SquarePayment) {
+  const environment = squareEnvironment(), business = await settings();
+  return transaction(async (q) => {
+    const payment = await upsertSquarePayment(q, evidence, environment);
+    return applySquareInvoiceEvidence(q, payment, business);
+  });
+}
+
+/** Undo a pay-first booking whose deposit could not be captured. */
+export async function abandonPrepaidBooking(bookingId: string, paymentRowId: string) {
+  await transaction(async (q) => {
+    await q("UPDATE wl.payments SET status='expired' WHERE id=$1 AND status='pending'", [paymentRowId]);
+    const cancelled = await q<{ customer_id: string }>(
+      "UPDATE wl.bookings SET status='cancelled',updated_at=now() WHERE id=$1 AND status='new' RETURNING customer_id", [bookingId]);
+    if (cancelled.rows[0])
+      await q("INSERT INTO wl.timeline(id,customer_id,booking_id,type,body) VALUES($1,$2,$3,'booking_cancelled',$4)",
+        [randomUUID(), cancelled.rows[0].customer_id, bookingId, "Online deposit could not be completed; time released automatically"]);
+  });
 }
