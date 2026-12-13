@@ -7,6 +7,8 @@ import {
   defaultServicePackage,
   servicePackages,
   vehicleSizeLabel,
+  depositBaseCents,
+  selfServiceDepositCents,
 } from "../lib/booking-options";
 import { money, type Service } from "../lib/platform/types";
 
@@ -124,4 +126,23 @@ test("approved upgrades show pair pricing, six-month sealant and explicit quotes
   }
   assert.throws(() => bookingSelection(service("full-detail"), "Sedan", "", ["decontamination"]), /valid upgrades/);
   assert.throws(() => bookingSelection(service("exterior-detail"), "Sedan", "", ["scratch-removal"]), /valid upgrades/);
+});
+
+test("deposits are charged on the priced part of a booking", () => {
+  const exterior = service("exterior-detail");
+  const ceramic = { ...service("ceramic-coating", 55000), id: "00000000-0000-4000-8000-000000000002" };
+  const correction = { ...service("paint-correction", 52500), id: "00000000-0000-4000-8000-000000000003" };
+  const withQuoteUpgrade = bookingCartSelection([exterior], "Sedan", [{ service_id: exterior.id, addons: ["tar-removal", "trim-restoration"] }]);
+  assert.equal(withQuoteUpgrade.requiresQuote, true);
+  assert.equal(depositBaseCents(withQuoteUpgrade.items), 25000 + 4500);
+  assert.equal(selfServiceDepositCents(withQuoteUpgrade, 25, true), 7375);
+  assert.equal(selfServiceDepositCents(withQuoteUpgrade, 25, false), 0, "no partial deposits without the in-page card form");
+  const ceramicOnly = bookingCartSelection([ceramic], "Sedan", [{ service_id: ceramic.id }]);
+  assert.equal(selfServiceDepositCents(ceramicOnly, 25, true), 0);
+  const mixed = bookingCartSelection([exterior, ceramic], "Sedan", [{ service_id: exterior.id }, { service_id: ceramic.id }]);
+  assert.equal(selfServiceDepositCents(mixed, 25, true), 6250);
+  const levelThree = bookingCartSelection([correction], "Sedan", [{ service_id: correction.id, service_package: "correction-level-3", addons: ["trim-restoration"] }]);
+  assert.equal(selfServiceDepositCents(levelThree, 25, true), 0, "a by-quote package carries no deposit");
+  const priced = bookingCartSelection([exterior], "Sedan", [{ service_id: exterior.id }]);
+  assert.equal(selfServiceDepositCents(priced, 25, false), 6250);
 });
