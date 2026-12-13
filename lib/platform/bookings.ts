@@ -13,7 +13,7 @@ import { enqueue, enqueueBooking } from "./outbox";
 import { metaEvent } from "../integrations/providers";
 import { squareEnvironment } from "../integrations/square-reporting";
 import { businessHoursForDay } from "./business-hours";
-import { bookingCartSelection } from "../booking-options";
+import { bookingCartSelection, selfServiceDepositCents } from "../booking-options";
 import {
   dateToday,
   type Booking,
@@ -226,12 +226,16 @@ export type PrepaidDeposit = {
 };
 /** Deposit for a public, self-service booking. Shared by the quote preview and createBooking. */
 export function publicDepositCents(
-  selection: { requiresQuote: boolean; totalCents: number | null },
-  service: Service,
+  selection: Parameters<typeof selfServiceDepositCents>[0],
   business: BusinessSettings,
   provider: "square" | "stripe" | null,
 ) {
-  return selection.requiresQuote ? 0 : bookingDepositCents(service, selection.totalCents, business, provider);
+  if (!provider) return 0;
+  const percent = provider === "square" ? effectiveDepositPercent(business) : business.deposit_percent;
+  // By-quote items carry a deposit on their priced part only with the in-page card form,
+  // where the deposit is captured before the booking exists.
+  const payFirst = provider === "square" && Boolean(process.env.SQUARE_APPLICATION_ID);
+  return selfServiceDepositCents(selection, percent, payFirst);
 }
 /**
  * Read-only check run before a card is authorized: validates the request,
@@ -253,7 +257,7 @@ export async function bookingDepositQuote(value: unknown) {
   }
   const q: Query = async (sql, p) => ({ rows: await query(sql, p) });
   await validateSlot(q, input.date, input.start_minute, { duration_minutes: selection.durationMinutes }, s);
-  return { existing: false, deposit_cents: publicDepositCents(selection, selection.items[0].service, s, provider) };
+  return { existing: false, deposit_cents: publicDepositCents(selection, s, provider) };
 }
 export async function createBooking(value: unknown, admin = false, options: { prepaid?: PrepaidDeposit } = {}) {
   const input = bookingInput.parse(value);
@@ -392,7 +396,7 @@ export async function createBooking(value: unknown, admin = false, options: { pr
       )
     ).rows[0];
     const price = selection.totalCents === null ? null : selection.totalCents - (sale?.discount_cents || 0),
-      deposit = sale ? (sale.walk_in ? 0 : Math.round((price! * effectiveDepositPercent(s)) / 100)) : publicDepositCents(selection, service, s, provider);
+      deposit = sale ? (sale.walk_in ? 0 : Math.round((price! * effectiveDepositPercent(s)) / 100)) : publicDepositCents(selection, s, provider);
     const prepaid = options.prepaid;
     if (prepaid) {
       if (admin || sale || provider !== "square") throw new AppError("Invalid booking request.");

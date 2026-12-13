@@ -15,6 +15,7 @@ import {
   bookingAddOns,
   bookingCartSelection,
   defaultServicePackage,
+  selfServiceDepositCents,
   servicePackages,
   vehicleSizeLabel,
   type BookingServiceChoice,
@@ -119,8 +120,8 @@ export function BookingWizard({
     upgradeCount = draft.services.reduce((total, choice) => total + (choice.addons?.length || 0), 0),
     quoteBased = Boolean(selection?.requiresQuote),
     deposit =
-      !quoteBased && paymentsEnabled && price !== null
-        ? Math.round((price * business.deposit_percent) / 100)
+      paymentsEnabled && selection
+        ? selfServiceDepositCents(selection, business.deposit_percent, !admin && Boolean(cardPayment))
         : 0,
     payFirst = !admin && deposit > 0 && Boolean(cardPayment);
   function toggleService(selected: Service) {
@@ -589,7 +590,9 @@ export function BookingWizard({
           </button>
         </div>
         <p className="small-note">
-          {quoteBased
+          {payFirst && quoteBased
+            ? `A ${business.deposit_percent}% deposit of ${money(deposit)} on your priced services is charged now to reserve this time. Items marked “By quote” are priced with you before that work begins, and the remaining balance is due at your appointment.`
+            : quoteBased
             ? "No payment is collected now. We will inspect the vehicle and confirm the service scope and final quote with you."
             : payFirst
               ? `A ${business.deposit_percent}% deposit of ${money(deposit)} is charged now to reserve this time. The remaining balance is due at your appointment.`
