@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export const metadata = pageMetadata({
   title: "Car Detailing & Paint Care Prices in Chicago",
   path: "/services",
-  description: "Compare interior and exterior detailing, paint correction, and ceramic coating in Chicago's West Loop. See current prices, inclusions, and appointment estimates.",
+  description: "Compare hand wash, mini detail, interior detail, exterior detail, maintenance detail, paint correction, and ceramic coating prices in Chicago's West Loop.",
 });
 
 export default async function Page() {
