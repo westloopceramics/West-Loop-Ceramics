@@ -12,12 +12,12 @@ import styles from "./Home.module.css";
 export const dynamic = "force-dynamic";
 export const metadata = pageMetadata({
   title: "Car Detailing & Ceramic Coating in Chicago",
-  description: "Interior and exterior car detailing, paint correction, and ceramic coating in Chicago’s West Loop. Compare services and prices, then book your visit.",
+  description: "Car detailing in Chicago’s West Loop: hand wash, mini detail, interior detail, exterior detail, maintenance detail, paint correction and ceramic coating. Book online.",
   path: "/",
 });
 
 const questions = [
-  { question: "Which detail should I choose?", teaser: "Match the service to the part of the car that needs attention.", answer: "Choose Interior Detail for the cabin, Exterior Detail for the body, wheels, and glass, or Full Detail when both need care in one visit. Extensive Interior Detail is the better fit for embedded dirt, pet hair or heavier condition work. If you are unsure, tell us what bothers you most and we will guide you." },
+  { question: "Which detail should I choose?", teaser: "Match the service to the part of the car that needs attention.", answer: "Choose a Mini Detail for a hand wash with a quick interior and exterior refresh between full details, Interior Detail for the cabin, Exterior Detail for the body, wheels, and glass, or Full Detail when both need care in one visit. Extensive Interior Detail is the better fit for embedded dirt, pet hair or heavier condition work, and a Maintenance Detail keeps a freshly detailed car on a regular care routine. If you are unsure, tell us what bothers you most and we will guide you." },
   { question: "Will detailing remove scratches?", teaser: "Cleaning and paint correction solve different problems.", answer: "Detailing removes contamination and restores a clean finish, but it does not erase scratches. Paint correction uses measured machine polishing to reduce suitable swirls, haze, and fine marks. We inspect the paint first, explain what can improve safely, and set realistic expectations before work begins." },
   { question: "What does ceramic coating do?", teaser: "It protects prepared paint and makes routine care easier.", answer: "Ceramic coating adds gloss, water repellency, and a durable sacrificial layer to properly prepared paint. It can make future washing easier, but it does not remove defects, prevent stone chips or make a car maintenance-free. Preparation and aftercare are confirmed during your consultation." },
   { question: "Is the listed price the final price?", teaser: "You see the starting point before you reserve your visit.", answer: "Displayed prices are based on the listed vehicle size and service scope. Larger vehicles, condition concerns, and requested upgrades can change the estimate. You will see the booking estimate before submitting, and we discuss any condition-based adjustment before starting additional work." },
@@ -28,9 +28,14 @@ export default async function Home() {
   const { business, services, reviews } = await publicData();
   const coating = services.find((s) => s.slug === "ceramic-coating");
   const fullDetail = services.find((s) => s.slug === "full-detail");
-  const detailing = ["interior-detail", "exterior-detail"].flatMap((slug) => services.filter((s) => s.slug === slug));
+  const detailing = ["mini-detail", "interior-detail", "exterior-detail", "maintenance-detail"].flatMap((slug) => services.filter((s) => s.slug === slug));
+  // Lowest listed price across the bookable details, so "From $…" follows the prices set in the admin.
+  const detailPrices = services.filter((s) => ["mini-detail", "interior-detail", "exterior-detail", "full-detail"].includes(s.slug) && s.pricing_mode !== "quote").map((s) => s.price_cents);
+  const detailFrom = detailPrices.length
+    ? "From " + new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: Math.min(...detailPrices) % 100 ? 2 : 0 }).format(Math.min(...detailPrices) / 100)
+    : "From $250";
   const featured = [
-    { slug: "full-detail", purpose: "Choose your detail", copy: "Interior, exterior or complete care built around what your vehicle needs today.", image: "/brand/photos/green-car-foam.webp", imageAlt: "Green sports car covered in wash foam", displayPrice: "From $250" },
+    { slug: "full-detail", purpose: "Choose your detail", copy: "A hand wash, mini detail, interior detail, exterior detail or full detail, built around what your vehicle needs today.", image: "/brand/photos/green-car-foam.webp", imageAlt: "Green sports car covered in hand wash foam", displayPrice: detailFrom },
     { slug: "paint-correction", purpose: "Improve the paint", copy: "Measured machine polishing for swirls, haze, and fine marks.", image: "/brand/photos/paint-beading.webp", imageAlt: "Water beading on black paint beside a microfiber towel" },
     { slug: "ceramic-coating", purpose: "Protect the finish", copy: "Prepared paint, richer gloss, and easier maintenance with lasting protection.", image: "/brand/photos/mercedes-foam.webp", imageAlt: "Black Mercedes covered in foam during coating preparation" },
   ].flatMap((item) => {
@@ -61,11 +66,11 @@ export default async function Home() {
       </div></section>
       {fullDetail && <section className={`${styles.detailingFeature} wrap`} id="full-detail" aria-labelledby="detailing-heading">
         <div className={styles.detailingImage}><Image src="/brand/photos/hand-wash.webp" alt="Detailer hand washing a black car with a sponge" fill sizes="(max-width: 760px) 100vw, 48vw" /></div>
-        <div className={styles.detailingCopy}><p className="eyebrow">DETAILING, YOUR WAY</p><h2 id="detailing-heading">A clean cabin.<br /><em>A fresh exterior.</em></h2>
-          <p>From the cabin you touch every day to the paint, glass, and wheels outside; choose focused care or bring everything together in one visit. We make the differences clear before you book.</p>
-          <div className={styles.detailingPrice}><strong>From $250</strong><span>Interior · Exterior · Full detail</span></div>
+        <div className={styles.detailingCopy}><p className="eyebrow">CAR DETAILING IN CHICAGO</p><h2 id="detailing-heading">From a hand wash<br /><em>to a full detail.</em></h2>
+          <p>Every detail starts with a careful hand wash. Choose a Mini Detail to stay fresh between visits, an Interior Detail for the cabin you touch every day, an Exterior Detail for the paint, glass, and wheels, or a Full Detail to bring everything together in one visit. A Maintenance Detail keeps it that way on a regular routine.</p>
+          <div className={styles.detailingPrice}><strong>{detailFrom}</strong><span>Mini · Interior · Exterior · Full detail</span></div>
           <div className={styles.links}><Link className="button" href="/booking">Choose your detail</Link><Link className="text-link" href="/services#all-services">Compare details</Link></div>
-          {detailing.length > 0 && <div className={styles.focusedDetails}><p>Only need one area?</p>{detailing.map((service) => <Link key={service.id} href={`/services/${service.slug}`}><span>{service.name}</span><strong>{servicePrice(service)}</strong></Link>)}</div>}
+          {detailing.length > 0 && <div className={styles.focusedDetails}><p>Choose your detail</p>{detailing.map((service) => <Link key={service.id} href={`/services/${service.slug}`}><span>{service.name}</span><strong>{servicePrice(service)}</strong></Link>)}</div>}
         </div>
       </section>}
       {coating && <section className={`${styles.coating} wrap`} id="ceramic-coating">
