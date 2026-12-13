@@ -49,7 +49,9 @@ test("package selection can remain quote-based without inventing a total", () =>
   assert.equal(bookingSelection(correction, "Sedan", "correction-level-2").totalCents, 75000);
   assert.equal(bookingSelection(correction, "Sedan", "correction-level-3").totalCents, null);
   assert.equal(vehicleSizeLabel("interior-detail", "SUV"), "Mid Size");
-  assert.equal(vehicleSizeLabel("full-detail", "Truck"), "XL");
+  assert.equal(vehicleSizeLabel("full-detail", "Truck"), "Full Size");
+  assert.equal(vehicleSizeLabel("mini-detail", "SUV"), "Mid Size");
+  assert.equal(vehicleSizeLabel(undefined, "Sedan"), "Sedan");
   assert.equal(vehicleSizeLabel("full-detail", ""), "Choose a size");
 });
 
