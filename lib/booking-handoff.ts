@@ -2,6 +2,7 @@ type SavedBooking = {
   booking_id: string;
   confirmation_url: string;
   deposit_cents: number;
+  deposit_paid?: boolean;
 };
 
 /** Once a booking exists, a checkout outage must still lead to its saved receipt. */
@@ -11,7 +12,7 @@ export async function bookingDestination(
   request: typeof fetch = fetch,
 ) {
   const confirmation = new URL(booking.confirmation_url, origin);
-  if (booking.deposit_cents <= 0) return confirmation.toString();
+  if (booking.deposit_cents <= 0 || booking.deposit_paid) return confirmation.toString();
   const checkoutRequest = new AbortController();
   const timeout = setTimeout(() => checkoutRequest.abort(), 15_000);
   try {
