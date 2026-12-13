@@ -143,6 +143,34 @@ export function bookingCartSelection(
   };
 }
 
+/**
+ * The part of a booking a deposit is charged on: priced services and their priced upgrades.
+ * Consultation-only services (quote pricing, ceramic coating) and by-quote packages count as $0.
+ * A by-quote upgrade counts as $0, while the priced service it belongs to still counts.
+ */
+export function depositBaseCents(items: Array<{ service: Service; baseCents: number | null; knownCents: number }>) {
+  return items.reduce(
+    (sum, item) =>
+      item.service.pricing_mode === "quote" || item.service.slug === "ceramic-coating" || item.baseCents === null
+        ? sum
+        : sum + item.knownCents,
+    0,
+  );
+}
+
+/**
+ * Deposit for a self-service booking. A booking with by-quote items only carries a deposit
+ * (on its priced part) when the card is taken on the booking page.
+ */
+export function selfServiceDepositCents(
+  selection: { items: Array<{ service: Service; baseCents: number | null; knownCents: number }>; requiresQuote: boolean },
+  percent: number,
+  payFirst: boolean,
+) {
+  if (percent <= 0 || (selection.requiresQuote && !payFirst)) return 0;
+  return Math.round((depositBaseCents(selection.items) * percent) / 100);
+}
+
 export function vehicleSizeLabel(slug: string | undefined, value: string): string {
   if (!value) return "Choose a size";
   return value === "SUV" ? "Mid Size" : value === "Truck" ? "Full Size" : "Sedan";
