@@ -95,6 +95,9 @@ export function BookingWizard({
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const cardField = useRef<SquareCardHandle>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  // A wallet (Apple Pay / Google Pay) token waiting to be sent with the booking.
+  const walletToken = useRef<string | null>(null);
   const key = useRef({ body: "", id: "" }),
     started = useRef(false),
     stepHeading = useRef<HTMLHeadingElement>(null),
@@ -221,7 +224,10 @@ export function BookingWizard({
       if (key.current.body !== body)
         key.current = { body, id: crypto.randomUUID() };
       let payment: { source_id: string } | undefined;
-      if (payFirst) {
+      if (payFirst && walletToken.current) {
+        payment = { source_id: walletToken.current };
+        walletToken.current = null;
+      } else if (payFirst) {
         try {
           payment = {
             source_id: await cardField.current!.tokenize({
@@ -325,7 +331,7 @@ export function BookingWizard({
   return (
     <div className={admin ? "booking-layout" : "booking-layout wrap"}>
       {business.square_environment==="sandbox"&&<p className="notice" role="status" style={{gridColumn:"1 / -1"}}><strong>Test booking mode.</strong> Square payments are in sandbox. No real payment is collected. Use Square test card details.</p>}
-      <form className="booking-main paper" onSubmit={submit}>
+      <form ref={formRef} className="booking-main paper" onSubmit={submit}>
         <div className="booking-progress" aria-label="Booking progress">
           {["Services", "Enhance", "Vehicle", "Time", "Details"].map((s, i) => (
             <span
@@ -545,7 +551,16 @@ export function BookingWizard({
             {payFirst && cardPayment && (
               <>
                 <h3 className="booking-details-heading">PAY DEPOSIT</h3>
-                <SquareCardField config={cardPayment} ref={cardField} />
+                <SquareCardField
+                  config={cardPayment}
+                  ref={cardField}
+                  amountCents={deposit}
+                  beforeWallet={() => !busy && (formRef.current?.reportValidity() ?? false)}
+                  onWalletToken={(token) => {
+                    walletToken.current = token;
+                    formRef.current?.requestSubmit();
+                  }}
+                />
               </>
             )}
           </>
