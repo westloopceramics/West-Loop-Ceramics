@@ -138,6 +138,40 @@ test("pay-first bookings charge the deposit before an appointment exists", async
       assert.equal((await query("SELECT id FROM wl.messages WHERE booking_id=$1 AND channel IN ('sms','email')", [row.id])).length, 0);
     });
 
+    await t.test("a by-quote upgrade still charges the deposit on the priced service", async (t) => {
+      const square = squareMock();
+      t.mock.method(globalThis, "fetch", square.fetchMock);
+      const input = booking({ addons: ["tar-removal"], payment: { source_id: "cnon:quote-upgrade" } });
+      const response = await post(input);
+      const saved = await response.json();
+      assert.equal(response.status, 201, JSON.stringify(saved));
+      assert.equal(saved.deposit_cents, 6250);
+      assert.equal(saved.deposit_paid, true);
+      const [row] = await query<{ status: string; price_cents: number | null }>("SELECT status,price_cents FROM wl.bookings WHERE id=$1", [saved.booking_id]);
+      assert.equal(row.status, "confirmed");
+      assert.equal(row.price_cents, null, "the by-quote item is still priced later");
+    });
+
+    await t.test("a by-quote upgrade cannot be used to skip the deposit", async (t) => {
+      const square = squareMock();
+      t.mock.method(globalThis, "fetch", square.fetchMock);
+      const response = await post(booking({ addons: ["iron-removal"] }));
+      assert.equal(response.status, 402);
+    });
+
+    await t.test("a consultation-only service books without a card", async (t) => {
+      const square = squareMock();
+      t.mock.method(globalThis, "fetch", square.fetchMock);
+      const ceramic = (await query<{ id: string }>("SELECT id FROM wl.services WHERE slug='ceramic-coating'"))[0];
+      const nextDay = new Date(day.getTime() + 86_400_000);
+      while (nextDay.getUTCDay() === 0) nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+      const response = await post(booking({ service_id: ceramic.id, date: nextDay.toISOString().slice(0, 10), start_minute: 480 }));
+      const saved = await response.json();
+      assert.equal(response.status, 201, JSON.stringify(saved));
+      assert.equal(saved.deposit_cents, 0);
+      assert.equal(square.calls.length, 0);
+    });
+
     await t.test("a time taken while paying releases the card hold", async (t) => {
       const square = squareMock();
       t.mock.method(globalThis, "fetch", square.fetchMock);
