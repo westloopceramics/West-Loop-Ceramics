@@ -65,7 +65,7 @@ function loadSquare(environment: SquareCardConfig["environment"]) {
 
 // Apple's own button styling; only Safari draws it, and the button only shows when Apple Pay is available.
 const applePayStyle = `
-#wl-apple-pay { display:block; width:100%; height:48px; border:0; border-radius:999px; cursor:pointer;
+#wl-apple-pay { display:block; width:100%; max-width:240px; height:40px; margin:0 auto; border:0; border-radius:4px; cursor:pointer;
   -webkit-appearance:-apple-pay-button; -apple-pay-button-type:book; -apple-pay-button-style:black; }`;
 
 /**
@@ -187,7 +187,7 @@ export function SquareCardField({
         id="wl-google-pay"
         role="presentation"
         onClick={() => payWith(googlePay.current)}
-        style={{ minHeight: wallets.google ? 48 : 0 }}
+        style={{ minHeight: wallets.google ? 40 : 0, display: "flex", justifyContent: "center" }}
       />
       {walletError && <p role="alert" className="error-message">{walletError}</p>}
       {anyWallet && (
