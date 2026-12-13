@@ -145,7 +145,5 @@ export function bookingCartSelection(
 
 export function vehicleSizeLabel(slug: string | undefined, value: string): string {
   if (!value) return "Choose a size";
-  if (slug === "interior-detail") return value === "SUV" ? "Mid Size" : value === "Truck" ? "Full Size" : "Sedan";
-  if (["exterior-detail", "full-detail"].includes(slug || "")) return value === "Truck" ? "XL" : value;
-  return value;
+  return value === "SUV" ? "Mid Size" : value === "Truck" ? "Full Size" : "Sedan";
 }
