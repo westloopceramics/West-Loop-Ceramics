@@ -6,6 +6,7 @@ import {
   effectiveDepositPercent,
   paymentProvider,
 } from "@/lib/platform/settings";
+import { squareCardConfig } from "@/lib/platform/prepaid-booking";
 export const dynamic = "force-dynamic";
 export const metadata = pageMetadata({
   title: "Book Car Detailing in Chicago",
@@ -29,6 +30,7 @@ export default async function Page({
   const paymentsEnabled =
     provider === "square" ||
     (provider === "stripe" && bookingBusiness.deposit_percent > 0);
+  const cardPayment = await squareCardConfig();
   const requested = await searchParams;
   const requestedService = requested.service;
   const selectedService = d.services.find((service) => service.id === requestedService || service.slug === requestedService);
@@ -45,6 +47,7 @@ export default async function Page({
         services={d.services}
         business={bookingBusiness}
         paymentsEnabled={paymentsEnabled}
+        cardPayment={cardPayment}
         initialService={selectedService?.id}
         initialPackage={requested.package}
       />
