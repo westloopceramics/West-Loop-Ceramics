@@ -24,7 +24,18 @@ type SquareCard = {
   tokenize(verificationDetails?: unknown): Promise<SquareTokenResult>;
   destroy(): Promise<boolean>;
 };
-type SquarePayments = { card(options?: unknown): Promise<SquareCard> };
+type SquareWallet = {
+  attach?(selector: string, options?: unknown): Promise<void>;
+  tokenize(): Promise<SquareTokenResult>;
+  destroy?(): Promise<boolean>;
+};
+type SquarePaymentRequest = unknown;
+type SquarePayments = {
+  card(options?: unknown): Promise<SquareCard>;
+  paymentRequest(options: unknown): SquarePaymentRequest;
+  googlePay(request: SquarePaymentRequest): Promise<SquareWallet>;
+  applePay(request: SquarePaymentRequest): Promise<SquareWallet>;
+};
 declare global {
   interface Window {
     Square?: { payments(applicationId: string, locationId: string): SquarePayments };
@@ -52,10 +63,37 @@ function loadSquare(environment: SquareCardConfig["environment"]) {
   return loading;
 }
 
-/** Square's hosted card fields. Card numbers never touch West Loop's servers. */
-export function SquareCardField({ config, ref }: { config: SquareCardConfig; ref: Ref<SquareCardHandle> }) {
+// Apple's own button styling; only Safari draws it, and the button only shows when Apple Pay is available.
+const applePayStyle = `
+#wl-apple-pay { display:block; width:100%; height:48px; border:0; border-radius:999px; cursor:pointer;
+  -webkit-appearance:-apple-pay-button; -apple-pay-button-type:book; -apple-pay-button-style:black; }`;
+
+/**
+ * Square's hosted payment fields: Apple Pay (Safari), Google Pay and card.
+ * Card numbers and wallet details never touch West Loop's servers.
+ */
+export function SquareCardField({
+  config,
+  amountCents,
+  beforeWallet,
+  onWalletToken,
+  ref,
+}: {
+  config: SquareCardConfig;
+  /** The deposit shown in the Apple Pay / Google Pay sheet. */
+  amountCents: number;
+  /** Runs the booking form's own checks before a wallet sheet opens. Must not await. */
+  beforeWallet: () => boolean;
+  /** Called with a single-use wallet token once the buyer approves the sheet. */
+  onWalletToken: (token: string) => void;
+  ref: Ref<SquareCardHandle>;
+}) {
   const card = useRef<SquareCard | null>(null);
+  const googlePay = useRef<SquareWallet | null>(null);
+  const applePay = useRef<SquareWallet | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
+  const [wallets, setWallets] = useState({ apple: false, google: false });
+  const [walletError, setWalletError] = useState("");
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -71,6 +109,30 @@ export function SquareCardField({ config, ref }: { config: SquareCardConfig; ref
         await instance.attach("#wl-square-card");
         card.current = instance;
         setState("ready");
+        // Wallets are optional: any browser, device or account that can't use one simply hides it.
+        const request = () => payments.paymentRequest({
+          countryCode: "US",
+          currencyCode: "USD",
+          total: { amount: (amountCents / 100).toFixed(2), label: "West Loop Ceramics deposit" },
+        });
+        try {
+          const apple = await payments.applePay(request());
+          if (!cancelled) {
+            applePay.current = apple;
+            setWallets((current) => ({ ...current, apple: true }));
+          }
+        } catch {
+          /* Apple Pay unavailable here */
+        }
+        try {
+          const google = await payments.googlePay(request());
+          if (cancelled) return;
+          await google.attach?.("#wl-google-pay", { buttonColor: "black", buttonType: "long" });
+          googlePay.current = google;
+          setWallets((current) => ({ ...current, google: true }));
+        } catch {
+          /* Google Pay unavailable here */
+        }
       } catch {
         if (!cancelled) setState("failed");
       }
@@ -78,9 +140,11 @@ export function SquareCardField({ config, ref }: { config: SquareCardConfig; ref
     return () => {
       cancelled = true;
       card.current?.destroy().catch(() => false);
-      card.current = null;
+      googlePay.current?.destroy?.().catch(() => false);
+      applePay.current?.destroy?.().catch(() => false);
+      card.current = googlePay.current = applePay.current = null;
     };
-  }, [config.applicationId, config.locationId, config.environment]);
+  }, [config.applicationId, config.locationId, config.environment, amountCents]);
   useImperativeHandle(ref, () => ({
     async tokenize(details) {
       if (!card.current) throw new Error("The card form is still loading. Please wait a moment and try again.");
@@ -102,9 +166,38 @@ export function SquareCardField({ config, ref }: { config: SquareCardConfig; ref
       return result.token;
     },
   }), []);
+  // Wallet sheets must open straight from the tap: check the form, then tokenize with nothing awaited before it.
+  function payWith(wallet: SquareWallet | null) {
+    setWalletError("");
+    if (!wallet || !beforeWallet()) return;
+    wallet.tokenize().then((result) => {
+      if (result.status === "OK" && result.token) onWalletToken(result.token);
+      else if (result.status !== "Cancel")
+        setWalletError(result.errors?.[0]?.message || "That payment didn’t go through. Please try again or use a card.");
+    }, () => setWalletError("That payment didn’t go through. Please try again or use a card."));
+  }
+  const anyWallet = wallets.apple || wallets.google;
   return (
     <div className="booking-card-payment" style={{ display: "grid", gap: 8, marginTop: 4 }}>
-      <span className="booking-card-label" style={{ fontSize: 10, letterSpacing: ".1em", textTransform: "uppercase", opacity: 0.75 }}>Card details</span>
+      <style>{applePayStyle}</style>
+      {wallets.apple && (
+        <button type="button" id="wl-apple-pay" aria-label="Book with Apple Pay" onClick={() => payWith(applePay.current)} />
+      )}
+      <div
+        id="wl-google-pay"
+        role="presentation"
+        onClick={() => payWith(googlePay.current)}
+        style={{ minHeight: wallets.google ? 48 : 0 }}
+      />
+      {walletError && <p role="alert" className="error-message">{walletError}</p>}
+      {anyWallet && (
+        <span className="booking-card-label" style={{ fontSize: 10, letterSpacing: ".1em", textTransform: "uppercase", opacity: 0.75, textAlign: "center", margin: "4px 0" }}>
+          or pay with card
+        </span>
+      )}
+      {!anyWallet && (
+        <span className="booking-card-label" style={{ fontSize: 10, letterSpacing: ".1em", textTransform: "uppercase", opacity: 0.75 }}>Card details</span>
+      )}
       <div id="wl-square-card" aria-busy={state === "loading"} style={{ minHeight: 90 }} />
       {state === "loading" && <p className="small-note">Loading secure card form…</p>}
       {state === "failed" && (
