@@ -218,7 +218,44 @@ export async function availability(
   }
   return slots;
 }
-export async function createBooking(value: unknown, admin = false) {
+/** A card authorization made before the booking exists (pay-first deposits). */
+export type PrepaidDeposit = {
+  payment_row_id: string;
+  square_payment_id: string;
+  amount_cents: number;
+};
+/** Deposit for a public, self-service booking. Shared by the quote preview and createBooking. */
+export function publicDepositCents(
+  selection: { requiresQuote: boolean; totalCents: number | null },
+  service: Service,
+  business: BusinessSettings,
+  provider: "square" | "stripe" | null,
+) {
+  return selection.requiresQuote ? 0 : bookingDepositCents(service, selection.totalCents, business, provider);
+}
+/**
+ * Read-only check run before a card is authorized: validates the request,
+ * prices it exactly as createBooking will, and confirms the time is still open.
+ */
+export async function bookingDepositQuote(value: unknown) {
+  const input = bookingInput.parse(value);
+  if (input.lead_id || input.admin_sale) throw new AppError("Invalid booking request.");
+  const previous = (await query<{ id: string }>("SELECT id FROM wl.bookings WHERE request_key=$1", [input.request_key]))[0];
+  if (previous) return { existing: true, deposit_cents: 0 };
+  const s = await settings(), provider = await paymentProvider();
+  const choices = input.services || [{ service_id: input.service_id!, service_package: input.service_package, addons: input.addons }];
+  const services = await query<Service>("SELECT * FROM wl.services WHERE id=ANY($1::uuid[]) AND active=true", [choices.map((choice) => choice.service_id)]);
+  let selection: ReturnType<typeof bookingCartSelection>;
+  try {
+    selection = bookingCartSelection(services, input.vehicle_type, choices);
+  } catch (error) {
+    throw new AppError(error instanceof Error ? error.message : "Choose valid booking options.");
+  }
+  const q: Query = async (sql, p) => ({ rows: await query(sql, p) });
+  await validateSlot(q, input.date, input.start_minute, { duration_minutes: selection.durationMinutes }, s);
+  return { existing: false, deposit_cents: publicDepositCents(selection, selection.items[0].service, s, provider) };
+}
+export async function createBooking(value: unknown, admin = false, options: { prepaid?: PrepaidDeposit } = {}) {
   const input = bookingInput.parse(value);
   if (!admin && (input.lead_id || input.admin_sale)) throw new AppError("Invalid booking request.");
   const fingerprint = hash(JSON.stringify(input)),
@@ -355,7 +392,15 @@ export async function createBooking(value: unknown, admin = false) {
       )
     ).rows[0];
     const price = selection.totalCents === null ? null : selection.totalCents - (sale?.discount_cents || 0),
-      deposit = sale ? (sale.walk_in ? 0 : Math.round((price! * effectiveDepositPercent(s)) / 100)) : selection.requiresQuote ? 0 : bookingDepositCents(service, price, s, provider);
+      deposit = sale ? (sale.walk_in ? 0 : Math.round((price! * effectiveDepositPercent(s)) / 100)) : publicDepositCents(selection, service, s, provider);
+    const prepaid = options.prepaid;
+    if (prepaid) {
+      if (admin || sale || provider !== "square") throw new AppError("Invalid booking request.");
+      // The card was authorized for a price computed before this lock. Never
+      // create a booking whose deposit differs from the authorized amount.
+      if (deposit !== prepaid.amount_cents)
+        throw new AppError("Your estimate changed while you were booking. Review your appointment and try again.", 409);
+    }
     const itemName = (item: typeof selection.items[number]) => {
       const original = item.selectedPackage ? `${item.service.name} · ${item.selectedPackage.name}` : item.service.name;
       return sale?.prices.find(price => price.service_id === item.service.id)?.name || (sale ? original.replace(/\s*·\s*By Quote$/i, "") : original);
@@ -450,6 +495,17 @@ export async function createBooking(value: unknown, admin = false) {
         JSON.stringify({ value_cents: price, currency: "USD" }),
       ],
     );
+    if (prepaid) {
+      // Pay-first: the authorized deposit is linked now and captured right after
+      // this transaction. Notifications wait for the captured payment, so no
+      // customer is told about an appointment that was never paid.
+      await q(
+        "INSERT INTO wl.payments(id,booking_id,customer_id,amount_cents,kind,provider,external_id,metadata) VALUES($1,$2,$3,$4,'deposit','square',$5,$6::jsonb)",
+        [prepaid.payment_row_id, id, customerId, prepaid.amount_cents, prepaid.square_payment_id,
+          JSON.stringify({ square_environment: squareEnvironment(), pay_first: true })],
+      );
+      return booking;
+    }
     await enqueueBooking(q, booking, s, token, "booking_request");
     await enqueue(q, {
       key: "meta:booking:" + id,

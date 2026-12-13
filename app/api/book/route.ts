@@ -1,5 +1,8 @@
 import { NextResponse, after } from "next/server";
-import { createBooking } from "@/lib/platform/bookings";
+import { z } from "zod";
+import { createBooking, bookingDepositQuote } from "@/lib/platform/bookings";
+import { createPrepaidBooking, payFirstAvailable } from "@/lib/platform/prepaid-booking";
+import { AppError } from "@/lib/platform/auth";
 import { rateLimit, assertOrigin, requestIP } from "@/lib/platform/auth";
 import { apiError, readJson } from "@/lib/platform/http";
 import { processOutbox } from "@/lib/platform/worker";
@@ -12,7 +15,26 @@ export async function POST(request: Request) {
       if (bookingSaved) await processOutbox(10).catch(() => {});
     });
     await rateLimit("booking:" + requestIP(request), 15, 900);
-    const result = await createBooking(await readJson(request));
+    const body = (await readJson(request)) as Record<string, unknown>;
+    const card = z.object({
+      source_id: z.string().min(8).max(512),
+      verification_token: z.string().max(4096).optional(),
+    }).optional().parse(body?.payment);
+    let depositPaid = false;
+    let result: Awaited<ReturnType<typeof createBooking>>;
+    if (card) {
+      const prepaid = await createPrepaidBooking(body, card);
+      depositPaid = prepaid.deposit_paid;
+      result = prepaid;
+    } else {
+      // When the in-page card form is live, a deposit must be paid to book.
+      if (await payFirstAvailable()) {
+        const quote = await bookingDepositQuote(body);
+        if (!quote.existing && quote.deposit_cents > 0)
+          throw new AppError("Add your card to pay the deposit and confirm this appointment.", 402);
+      }
+      result = await createBooking(body);
+    }
     bookingSaved = true;
     const b = result.booking;
     return NextResponse.json(
@@ -22,6 +44,7 @@ export async function POST(request: Request) {
         reference: b.reference,
         value_cents: b.price_cents,
         deposit_cents: b.deposit_cents,
+        deposit_paid: depositPaid,
         currency: "USD",
         event_id: result.event_id,
         confirmation_url:

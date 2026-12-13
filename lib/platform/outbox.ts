@@ -76,6 +76,7 @@ export async function enqueueBooking(
   event = "booking_confirmation",
   suffix = "",
   channels: Array<"email" | "sms"> = ["email", "sms"],
+  audience: "all" | "business" = "all",
 ) {
   const c = (
     await q<{
@@ -137,7 +138,8 @@ export async function enqueueBooking(
   const key = b.id + ":" + event + ":" + suffix;
   const subject = renderTemplate(template.subject, vars),
     body = renderTemplate(template.body, vars);
-  if (channels.includes("email")) await enqueue(q, {
+  const toCustomer = audience === "all";
+  if (toCustomer && channels.includes("email")) await enqueue(q, {
     key: key + ":email",
     channel: "email",
     recipient: c.email,
@@ -146,7 +148,7 @@ export async function enqueueBooking(
     customerId: b.customer_id,
     bookingId: b.id,
   });
-  if (event !== "review_request" && channels.includes("sms"))
+  if (toCustomer && event !== "review_request" && channels.includes("sms"))
     await enqueue(q, {
       key: key + ":sms",
       channel: "sms",
@@ -191,7 +193,7 @@ export async function enqueueBooking(
       }
     }
   }
-  if (["booking_request", "booking_confirmation", "booking_rescheduled"].includes(event)) {
+  if (toCustomer && ["booking_request", "booking_confirmation", "booking_rescheduled"].includes(event)) {
     const reminder = (
       await q<{ subject: string; body: string }>(
         "SELECT subject,body FROM wl.email_templates WHERE key='booking_reminder'",
