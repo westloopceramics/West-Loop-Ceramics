@@ -6,6 +6,7 @@ import { secret, settings, siteUrl } from "../platform/settings";
 import { bookingById } from "../platform/bookings";
 import { enqueue, enqueueBooking } from "../platform/outbox";
 import { metaEvent } from "./providers";
+import { consultationService, legacyConsultationSlug } from "../service-families";
 import type { Booking, BusinessSettings } from "../platform/types";
 import { syncJobSquareTips } from "./square-invoice-ledger";
 import { prepareJobPriceChange, verifiedSquareInvoiceCheckout } from "../platform/job-payments";
@@ -37,8 +38,8 @@ function awaitingQuoteApproval(booking: Booking) {
   const snapshot = booking.service_snapshot as Booking["service_snapshot"] & { agreed_total_cents?: number | null };
   if (typeof snapshot.agreed_total_cents === "number" && snapshot.agreed_total_cents === booking.price_cents) return false;
   return booking.status === "new" && booking.deposit_cents === 0 && (
-    snapshot.requires_quote || snapshot.pricing_mode === "quote" || snapshot.slug === "ceramic-coating"
-    || snapshot.selected_services?.some((service) => service.pricing_mode === "quote" || service.slug === "ceramic-coating")
+    snapshot.requires_quote || consultationService(snapshot) || legacyConsultationSlug(snapshot.slug)
+    || snapshot.selected_services?.some((service) => consultationService(service) || legacyConsultationSlug(service.slug))
   );
 }
 
