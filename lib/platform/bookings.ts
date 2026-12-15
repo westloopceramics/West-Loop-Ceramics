@@ -1,3 +1,4 @@
+import { appointmentMinutes, consultationService } from "../service-families";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { query, transaction, type Query } from "./db";
@@ -104,8 +105,7 @@ export function bookingDepositCents(
   business: BusinessSettings,
   provider: "square" | "stripe" | null,
 ) {
-  const requiresQuote =
-    service.pricing_mode === "quote" || service.slug === "ceramic-coating";
+  const requiresQuote = consultationService(service);
   if (price == null || requiresQuote || !provider) return 0;
   const percent =
     provider === "square"
@@ -195,7 +195,7 @@ export async function availability(
   if (services.length !== serviceIds.length) throw new AppError("One of your selected services is unavailable.", 404);
   const options = adminOptions ? z.object({ walk_in: z.boolean(), duration_minutes: z.number().int().min(30).max(720).optional() }).parse(adminOptions) : undefined;
   if (options?.walk_in && date !== dateToday()) throw new AppError("Walk-in jobs must be booked for today.");
-  const service = { duration_minutes: options?.duration_minutes ?? services.reduce((sum, item) => sum + item.duration_minutes, 0) };
+  const service = { duration_minutes: options?.duration_minutes ?? services.reduce((sum, item) => sum + appointmentMinutes(item), 0) };
   const slots: Array<{ minute: number; available: boolean }> = [];
   const hours = businessHoursForDay(s, new Date(date + "T12:00:00Z").getUTCDay());
   if (!hours) return slots;
