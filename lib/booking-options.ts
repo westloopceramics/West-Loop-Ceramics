@@ -1,3 +1,4 @@
+import { appointmentMinutes, consultationService, serviceFamily } from "./service-families";
 import { priceFor, type Service } from "./platform/types";
 
 export type BookingAddOn = {
@@ -63,7 +64,9 @@ const packages: Record<string, ServicePackage[]> = {
 };
 
 export function bookingAddOns(slug?: string): BookingAddOn[] {
-  return (slug ? serviceAddOns[slug] || [] : []).map((id) => addOns[id]).filter(Boolean);
+  // Options added in the admin (e.g. "2-Step Paint Correction") share their family's add-ons.
+  const family = serviceFamily(slug);
+  return (slug ? serviceAddOns[slug] || (family ? serviceAddOns[family] : undefined) || [] : []).map((id) => addOns[id]).filter(Boolean);
 }
 
 export function servicePackages(slug?: string): ServicePackage[] {
@@ -138,8 +141,8 @@ export function bookingCartSelection(
       ? null
       : items.reduce((sum, item) => sum + item.totalCents!, 0),
     knownCents: items.reduce((sum, item) => sum + item.knownCents, 0),
-    durationMinutes: items.reduce((sum, item) => sum + item.service.duration_minutes, 0),
-    requiresQuote: items.some((item) => item.totalCents === null || item.service.pricing_mode === "quote" || item.service.slug === "ceramic-coating"),
+    durationMinutes: items.reduce((sum, item) => sum + appointmentMinutes(item.service), 0),
+    requiresQuote: items.some((item) => item.totalCents === null || consultationService(item.service)),
   };
 }
 
@@ -151,7 +154,7 @@ export function bookingCartSelection(
 export function depositBaseCents(items: Array<{ service: Service; baseCents: number | null; knownCents: number }>) {
   return items.reduce(
     (sum, item) =>
-      item.service.pricing_mode === "quote" || item.service.slug === "ceramic-coating" || item.baseCents === null
+      consultationService(item.service) || item.baseCents === null
         ? sum
         : sum + item.knownCents,
     0,
