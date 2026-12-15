@@ -75,13 +75,13 @@ test("multiple services combine server prices, size adjustments and duration", (
   assert.equal(cart.requiresQuote, false);
 });
 
-test("ceramic anywhere in a cart requires consultation and unknown quotes keep the total unknown", () => {
+test("a priced coating in a cart books like any priced service, and unknown quotes keep the total unknown", () => {
   const full = service("full-detail", 50000);
   const ceramic = { ...service("ceramic-coating"), id: "00000000-0000-4000-8000-000000000002" };
   for (const order of [[full, ceramic], [ceramic, full]]) {
     const cart = bookingCartSelection(order, "Sedan", order.map((item) => ({ service_id: item.id })));
     assert.equal(cart.totalCents, 105000);
-    assert.equal(cart.requiresQuote, true);
+    assert.equal(cart.requiresQuote, false, "coatings take the deposit since Dec 2026");
   }
   const correction = { ...service("paint-correction"), id: ceramic.id };
   const cart = bookingCartSelection([full, correction], "Sedan", [
@@ -138,9 +138,12 @@ test("deposits are charged on the priced part of a booking", () => {
   assert.equal(selfServiceDepositCents(withQuoteUpgrade, 25, true), 7375);
   assert.equal(selfServiceDepositCents(withQuoteUpgrade, 25, false), 0, "no partial deposits without the in-page card form");
   const ceramicOnly = bookingCartSelection([ceramic], "Sedan", [{ service_id: ceramic.id }]);
-  assert.equal(selfServiceDepositCents(ceramicOnly, 25, true), 0);
-  const mixed = bookingCartSelection([exterior, ceramic], "Sedan", [{ service_id: exterior.id }, { service_id: ceramic.id }]);
-  assert.equal(selfServiceDepositCents(mixed, 25, true), 6250);
+  assert.equal(selfServiceDepositCents(ceramicOnly, 25, true), 13750, "a priced coating takes the 25% deposit");
+  const consultation = { ...service("3-step-paint-correction", 0), pricing_mode: "quote" as const, id: "00000000-0000-4000-8000-000000000004" };
+  const mixed = bookingCartSelection([exterior, consultation], "Sedan", [{ service_id: exterior.id }, { service_id: consultation.id }]);
+  assert.equal(selfServiceDepositCents(mixed, 25, true), 6250, "deposit only on the priced service");
+  const consultationOnly = bookingCartSelection([consultation], "Sedan", [{ service_id: consultation.id }]);
+  assert.equal(selfServiceDepositCents(consultationOnly, 25, true), 0);
   const levelThree = bookingCartSelection([correction], "Sedan", [{ service_id: correction.id, service_package: "correction-level-3", addons: ["trim-restoration"] }]);
   assert.equal(selfServiceDepositCents(levelThree, 25, true), 0, "a by-quote package carries no deposit");
   const priced = bookingCartSelection([exterior], "Sedan", [{ service_id: exterior.id }]);
