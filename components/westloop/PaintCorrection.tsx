@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { getServiceFaqs, serviceDuration, servicePrice } from "@/lib/service-content";
-import { servicePackages } from "@/lib/booking-options";
-import { money, type Service } from "@/lib/platform/types";
+import { serviceDuration, servicePrice } from "@/lib/service-content";
+import { bookingActionLabel, familyFromPrice, inPersonConsultation } from "@/lib/service-families";
+import type { Service } from "@/lib/platform/types";
 import styles from "./PaintCorrection.module.css";
 import serviceStyles from "./ServiceDetails.module.css";
 
@@ -21,16 +21,13 @@ const stages = [
   { title: "Review & plan the care", subtitle: "Know your finish. Know what comes next.", text: "We review the finish, discuss any remaining marks, and explain the care it needs next. Any additional protection is agreed for your vehicle, so you know how to look after the result." },
 ];
 
-// Explain the legacy catalogue labels without replacing custom dashboard inclusions.
-const bookingInclusionLabels = new Map([
-  ["paint inspection", "A correction plan tailored to your paint"],
-  ["finish inspection", "Aftercare advice to help preserve the gloss"],
-]);
-
-export function PaintCorrection({ service }: { service: Service }) {
-  const booking = `/booking?service=${encodeURIComponent(service.id)}`;
-  const correctionPackages = servicePackages("paint-correction");
-  const questions = getServiceFaqs(service);
+/** The paint correction category page: every correction option set in the admin, cheapest first. */
+export function PaintCorrection({ options, questions }: { options: Service[]; questions: { question: string; answer: string }[] }) {
+  const booking = "#your-correction";
+  const durations = options.map((option) => option.duration_minutes).filter((minutes) => minutes > 0);
+  const timing = !durations.length ? "Confirmed on booking"
+    : Math.min(...durations) === Math.max(...durations) ? serviceDuration(durations[0])
+    : `${serviceDuration(Math.min(...durations))} – ${serviceDuration(Math.max(...durations))}`;
 
 
   return <div className={`${serviceStyles.page} ${styles.page}`}>
@@ -45,13 +42,13 @@ export function PaintCorrection({ service }: { service: Service }) {
         <div className={styles.heroCopy}>
           <p className={styles.heroLead}>Bring back the finish<br /><em>you fell for.</em></p>
           <p className={styles.heroDescription}>Still swirled or hazy after a wash?<br />Precision polishing brings back clarity and gloss.</p>
-          <div className={styles.heroActions}><Link className="button light" href={booking}>Book paint correction</Link><a className="button outline on-dark" href="#the-craft">Discover the difference</a></div>
+          <div className={styles.heroActions}><a className="button light" href={booking}>Choose your correction</a><a className="button outline on-dark" href="#the-craft">Discover the difference</a></div>
         </div>
         <div className={styles.heroControls}><span>YOUR FINISH, REFINED</span></div>
       </div>
     </section>
     <div className={serviceStyles.appointmentStrip}>
-      <div><span>YOUR INVESTMENT</span><strong>{servicePrice(service)}</strong></div><div><span>APPOINTMENT ESTIMATE</span><strong>{serviceDuration(service.duration_minutes)}</strong></div><p>Scope confirmed for your vehicle.<br />Additional work discussed before we begin.</p>
+      <div><span>YOUR INVESTMENT</span><strong>{familyFromPrice(options)}</strong></div><div><span>APPOINTMENT ESTIMATE</span><strong>{timing}</strong></div><p>Scope confirmed for your vehicle.<br />Additional work discussed before we begin.</p>
     </div>
 
     <nav className={styles.sectionNav} aria-label="Paint correction guide"><span>YOUR GUIDE TO A BETTER FINISH</span><a href="#the-craft">The difference</a><a href="#your-correction">Options & pricing</a><a href="#your-visit">The process</a><a href="#paint-questions">Questions</a></nav>
@@ -75,18 +72,19 @@ export function PaintCorrection({ service }: { service: Service }) {
         <h2 id="service-title">Your paint.<br /><span>The right correction.</span></h2>
         <p>Choose the level that best matches what you see. We inspect the paint before work and confirm the safe, realistic scope.</p>
         <div className={styles.approaches}>
-          {correctionPackages.map((item) => (
-            <article key={item.id}>
-              <span>{item.name.toUpperCase()}</span>
-              <h3>{item.priceCents === null ? "Custom assessment" : money(item.priceCents)}</h3>
-              <p>{item.description}</p>
-              <Link href={`${booking}&package=${item.id}`}>Choose this level</Link>
+          {options.map((option) => (
+            <article key={option.id}>
+              <span>{option.name.toUpperCase()}</span>
+              <h3>{option.pricing_mode === "quote" ? "Custom assessment" : servicePrice(option)}</h3>
+              <p>{option.description}</p>
+              <p><Link href={`/services/${option.slug}`}>See what’s included</Link></p>
+              <Link href={`/booking?service=${encodeURIComponent(option.id)}`}>{bookingActionLabel(option, `Book ${option.name.toLowerCase()}`)}</Link>
             </article>
           ))}
         </div>
-        <p className={styles.approachNote}>Correction percentages are targets, not promises. Paint thickness, previous repairs, and defect depth determine the safe result.</p>
+        <p className={styles.approachNote}>Results depend on the paint. Paint thickness, previous repairs, and defect depth determine the safe result.</p>
       </div>
-      <aside className={styles.bookingCard} aria-label="Paint correction service details"><span className={styles.cardTag}>PAINT CORRECTION</span><div className={styles.price}>{servicePrice(service)}</div><p className={styles.duration}>Estimated appointment <strong>{serviceDuration(service.duration_minutes)}</strong></p><ul>{service.includes.map(item => <li key={item}>{bookingInclusionLabels.get(item.trim().toLowerCase()) ?? item}</li>)}</ul><Link href={booking} className="button">Book your correction</Link><p className={styles.cardNote}>{service.pricing_mode === "quote" ? "Your vehicle and paint condition guide your final quote." : "Sedan pricing shown. Vehicle size and paint condition guide your final quote."} Scope agreed before work begins.</p></aside>
+      <aside className={styles.bookingCard} aria-label="Help choosing a paint correction"><span className={styles.cardTag}>PAINT CORRECTION</span><div className={styles.price}>{familyFromPrice(options)}</div><p className={styles.duration}>Estimated appointment <strong>{timing}</strong></p><ul>{options.map((option) => <li key={option.id}>{option.name}: {inPersonConsultation(option) ? "in-person consultation" : option.pricing_mode === "quote" ? "by consultation" : servicePrice(option)}</li>)}</ul><Link href="/contact" className="button">Not sure? Ask us</Link><p className={styles.cardNote}>Sedan pricing shown. Vehicle size and paint condition guide your final quote. Scope agreed before work begins.</p></aside>
     </section>
 
     <section className={styles.journey} id="your-visit" aria-labelledby="journey-title">
@@ -97,7 +95,7 @@ export function PaintCorrection({ service }: { service: Service }) {
 
     <section className={styles.finish} id="paint-questions" aria-labelledby="finish-title">
       <div className={styles.faqs}><p className={styles.eyebrow}>04 / GOOD TO KNOW</p>{questions.map(item => <details key={item.question}><summary>{item.question}<span aria-hidden="true">+</span></summary><p>{item.answer}</p></details>)}</div>
-      <div className={styles.finalAction}><p className={styles.eyebrow}>LET’S GET YOUR FINISH BACK.</p><h2 id="finish-title">See your paint<br /><span>differently.</span></h2><p>Choose a time and tell us about your car.<br />We’ll help you find the right correction.</p><div><Link className="button" href={booking}>Book paint correction</Link><Link className="button outline" href="/contact">Ask about your vehicle</Link></div></div>
+      <div className={styles.finalAction}><p className={styles.eyebrow}>LET’S GET YOUR FINISH BACK.</p><h2 id="finish-title">See your paint<br /><span>differently.</span></h2><p>Choose a time and tell us about your car.<br />We’ll help you find the right correction.</p><div><a className="button" href={booking}>Choose your correction</a><Link className="button outline" href="/contact">Ask about your vehicle</Link></div></div>
     </section>
   </div>;
 }
