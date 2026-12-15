@@ -9,6 +9,8 @@ import {
 } from "@/lib/platform/types";
 import { BookingDatePicker } from "./BookingDatePicker";
 import { visitor, track, confirmedConversion } from "./Tracking";
+import { appointmentMinutes, getFamily, inPersonConsultation, inPersonConsultationMinutes, serviceFamily } from "@/lib/service-families";
+import { serviceDuration } from "@/lib/service-content";
 import { bookingDestination } from "@/lib/booking-handoff";
 import { SquareCardField, type SquareCardConfig, type SquareCardHandle } from "./SquareCardField";
 import {
@@ -118,10 +120,12 @@ export function BookingWizard({
       ? bookingCartSelection(services, draft.vehicle_type || "Sedan", draft.services)
       : null,
     price = selection?.totalCents ?? null,
-    durationMinutes = selectedServices.reduce((total, item) => total + item.service.duration_minutes, 0),
+    durationMinutes = selectedServices.reduce((total, item) => total + appointmentMinutes(item.service), 0),
     startingPrice = selectedServices.some(({ service }) => service.pricing_mode === "starting"),
     upgradeCount = draft.services.reduce((total, choice) => total + (choice.addons?.length || 0), 0),
     quoteBased = Boolean(selection?.requiresQuote),
+    // Only in-person consultations selected (e.g. 3-Step Paint Correction): no payment, short visit.
+    consultationOnly = selectedServices.length > 0 && selectedServices.every(({ service }) => inPersonConsultation(service)),
     deposit =
       paymentsEnabled && selection
         ? selfServiceDepositCents(selection, business.deposit_percent, !admin && Boolean(cardPayment))
@@ -361,7 +365,7 @@ export function BookingWizard({
                 <span>
                   <strong>{s.name}</strong>
                   <small>
-                    {s.duration_minutes / 60} hours · {s.category}
+                    {inPersonConsultation(s) ? `${inPersonConsultationMinutes} min in-person consultation` : serviceDuration(s.duration_minutes)} · {getFamily(serviceFamily(s.slug))?.name ?? s.category}
                   </small>
                 </span>
                 <span className="option-price">
@@ -475,7 +479,7 @@ export function BookingWizard({
             <BookingDatePicker min={dateToday()} max={dateToday(new Date(Date.now()+365*86400000))} value={draft.date} onChange={(date)=>{set("date",date);set("start_minute",-1);}} />
             <p className="small-note">
               All appointment times are Central Time (Chicago). Estimated
-              service time: {durationMinutes / 60} hours for {selectedServices.length === 1 ? "your service" : "all selected services"}.
+              service time: {serviceDuration(durationMinutes)} for {selectedServices.length === 1 ? "your service" : "all selected services"}.
             </p>
             {loading ? (
               <p role="status">Finding available appointments...</p>
@@ -598,7 +602,9 @@ export function BookingWizard({
                   ? `PAY ${money(deposit)} DEPOSIT & BOOK`
                   : deposit > 0
                   ? "CONTINUE TO SECURE PAYMENT"
-                  : quoteBased
+                  : consultationOnly
+                    ? "BOOK IN-PERSON CONSULTATION"
+                    : quoteBased
                     ? "REQUEST A QUOTE & APPOINTMENT"
                     : "CONFIRM APPOINTMENT"
                 : step === 0 ? "Choose upgrades" : step === 1 ? upgradeCount ? "Continue with upgrades" : "Continue without upgrades" : "Continue"}
@@ -607,6 +613,8 @@ export function BookingWizard({
         <p className="small-note">
           {payFirst && quoteBased
             ? `A ${business.deposit_percent}% deposit of ${money(deposit)} on your priced services is charged now to reserve this time. Items marked “By quote” are priced with you before that work begins, and the remaining balance is due at your appointment.`
+            : consultationOnly
+            ? "No payment is collected now. We will look at your vehicle in person, then price the work and book it with you at the shop, where the deposit is paid."
             : quoteBased
             ? "No payment is collected now. We will inspect the vehicle and confirm the service scope and final quote with you."
             : payFirst
@@ -636,7 +644,7 @@ export function BookingWizard({
           </div>;
         })}
         {step > 0 && <button type="button" className="booking-edit-services" disabled={busy} onClick={() => setStep(0)}>+ Add or change services</button>}
-        {durationMinutes > 0 && <div className="summary-row"><span>Total service time</span><strong>{durationMinutes / 60} hours</strong></div>}
+        {durationMinutes > 0 && <div className="summary-row"><span>Total service time</span><strong>{serviceDuration(durationMinutes)}</strong></div>}
         <div className="summary-row">
           <span>Vehicle</span>
           <strong>

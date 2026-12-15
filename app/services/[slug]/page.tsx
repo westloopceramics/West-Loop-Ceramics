@@ -8,6 +8,8 @@ import { PageShell } from "@/components/westloop/PageShell";
 import { ServiceCards } from "@/components/westloop/ServiceCards";
 import { CeramicFilm } from "@/components/westloop/CeramicFilm";
 import { PaintCorrection } from "@/components/westloop/PaintCorrection";
+import { ServiceFamilyPage, familyFaqs, familyMetadataDescription } from "@/components/westloop/ServiceFamilyPage";
+import { bookingActionLabel, familyOptions, familyPath, getFamily, isCeramicCoating, serviceFamily } from "@/lib/service-families";
 import { money } from "@/lib/platform/types";
 import { publicServiceInclusion } from "@/lib/public-copy";
 import { siteUrl } from "@/lib/platform/settings";
@@ -23,6 +25,11 @@ type PageProps = { params: Promise<{ slug: string }> };
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params;
   const { services } = await getPageData();
+  const family = getFamily(slug);
+  if (family) return pageMetadata({
+    title: `${family.name} in Chicago`, description: familyMetadataDescription(family, familyOptions(services, family.key)),
+    path: familyPath(family.key), image: family.image, imageAlt: family.imageAlt,
+  });
   const service = services.find((item) => item.slug === slug);
   if (!service) notFound();
   const content = getServiceContent(service);
@@ -36,35 +43,59 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 export default async function Page({ params }: PageProps) {
   const { slug } = await params;
   const d = await getPageData();
+  const family = getFamily(slug);
+  if (family) {
+    // A category page: /services/detailing, /services/paint-correction, /services/ceramic-coating.
+    const options = familyOptions(d.services, family.key);
+    const path = familyPath(family.key);
+    const familySchema = structuredData([
+      businessSchema(siteUrl(), d.business),
+      webPageSchema(siteUrl(), path, `${family.name} in Chicago`, familyMetadataDescription(family, options), "CollectionPage"),
+      breadcrumbSchema(siteUrl(), [{ name: "Services", path: "/services" }, { name: family.name, path }]),
+      { "@type": "ItemList", "@id": `${siteUrl()}${path}#options`, itemListElement: options.map((option, index) => ({
+        "@type": "ListItem", position: index + 1, name: option.name, url: `${siteUrl()}/services/${option.slug}`,
+      })) },
+      faqSchema(siteUrl(), path, familyFaqs(family, options)),
+    ]);
+    return (
+      <PageShell business={d.business} showBookingCTA={false} mobileBookingCTA mobileBookingHref={family.key === "paint-correction" ? "#your-correction" : "#options"}>
+        {family.key === "paint-correction"
+          ? <PaintCorrection options={options} questions={familyFaqs(family, options)} />
+          : <ServiceFamilyPage family={family} options={options} allServices={d.services} />}
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeStructuredData(familySchema) }} />
+      </PageShell>
+    );
+  }
   const service = d.services.find((item) => item.slug === slug);
   if (!service) notFound();
+  const serviceFamilyInfo = getFamily(serviceFamily(service.slug));
   const content = getServiceContent(service);
   const bookingHref = `/booking?service=${encodeURIComponent(service.id)}`;
-  const related = content.related.flatMap((relatedSlug) => d.services.filter((item) => item.slug === relatedSlug && item.id !== service.id)).slice(0, 3);
-  const isCoating = service.slug === "ceramic-coating";
+  // Other options in the same category first, then related services (a category stands in for its first option).
+  const siblings = serviceFamilyInfo && serviceFamilyInfo.key !== "detailing" ? familyOptions(d.services, serviceFamilyInfo.key) : [];
+  const relatedServices = content.related.flatMap((relatedSlug) => {
+    const relatedFamily = getFamily(relatedSlug);
+    return relatedFamily ? familyOptions(d.services, relatedFamily.key).slice(0, 1) : d.services.filter((item) => item.slug === relatedSlug);
+  });
+  const related = [...new Map([...siblings, ...relatedServices].filter((item) => item.id !== service.id).map((item) => [item.id, item])).values()].slice(0, 3);
+  const isCoating = isCeramicCoating(service.slug);
   const packages = servicePackages(service.slug);
   const servicePath = `/services/${service.slug}`;
   const schema = structuredData([
     businessSchema(siteUrl(), d.business),
     { ...webPageSchema(siteUrl(), servicePath, `${service.name} in Chicago`, content.metadata), mainEntity: { "@id": `${siteUrl()}${servicePath}#service` }, breadcrumb: { "@id": `${siteUrl()}${servicePath}#breadcrumbs` } },
     serviceSchema(siteUrl(), service, content.overview, content.image),
-    breadcrumbSchema(siteUrl(), [{ name: "Services", path: "/services" }, { name: service.name, path: servicePath }]),
+    breadcrumbSchema(siteUrl(), [{ name: "Services", path: "/services" }, ...(serviceFamilyInfo ? [{ name: serviceFamilyInfo.name, path: familyPath(serviceFamilyInfo.key) }] : []), { name: service.name, path: servicePath }]),
     faqSchema(siteUrl(), servicePath, getServiceFaqs(service)),
   ]);
-  if (service.slug === "paint-correction") return (
-    <PageShell business={d.business} showBookingCTA={false} mobileBookingCTA mobileBookingHref={bookingHref}>
-      <PaintCorrection service={service} />
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeStructuredData(schema) }} />
-    </PageShell>
-  );
   return (
     <PageShell business={d.business}>
       <div className={styles.page}>
-        <nav className={styles.breadcrumbs} aria-label="Breadcrumb"><Link href="/services">Services</Link><span aria-hidden="true">/</span><span aria-current="page">{service.name}</span></nav>
+        <nav className={styles.breadcrumbs} aria-label="Breadcrumb"><Link href="/services">Services</Link><span aria-hidden="true">/</span>{serviceFamilyInfo && <><Link href={familyPath(serviceFamilyInfo.key)}>{serviceFamilyInfo.name}</Link><span aria-hidden="true">/</span></>}<span aria-current="page">{service.name}</span></nav>
         <section className={styles.detailHero}>
           <div className={styles.detailHeroCopy}>
             <p className={styles.eyebrow}>{content.eyebrow}</p><p className={styles.serviceName}>{service.name}</p><h1>{content.headline.split("\n").map((line, index) => <span key={line}>{index ? <em>{line}</em> : line}</span>)}</h1><p className={styles.lead}>{content.introduction}</p>
-            <div className={styles.actions}><Link className="button" href={bookingHref}>{service.pricing_mode === "quote" ? "Start your booking" : "Book this service"}</Link><a className={styles.textLink} href="#the-treatment">What’s included</a></div>
+            <div className={styles.actions}><Link className="button" href={bookingHref}>{bookingActionLabel(service, "Book this service")}</Link><a className={styles.textLink} href="#the-treatment">What’s included</a></div>
           </div>
           <figure className={styles.detailHeroImage}><Image src={content.image} alt={content.imageAlt} fill priority sizes="(max-width: 800px) 100vw, 45vw" style={{ objectPosition: content.imagePosition }} /><figcaption>FINISH & FORM <span>Editorial imagery</span></figcaption></figure>
         </section>
@@ -89,21 +120,21 @@ export default async function Page({ params }: PageProps) {
           </article>)}</div>
           <p className={styles.guideNote}>{content.guide.note}</p>
           <div className={styles.guideBoundaries}>{content.guide.boundaries.map((boundary) => <article key={boundary.title}><h3>{boundary.title}</h3><p>{boundary.body}</p></article>)}</div>
-          <div className={styles.actions}><Link className="button" href={bookingHref}>Book {service.name.toLowerCase()}</Link><Link className={styles.textLink} href="/contact">Discuss your vehicle first</Link></div>
+          <div className={styles.actions}><Link className="button" href={bookingHref}>{bookingActionLabel(service, `Book ${service.name.toLowerCase()}`)}</Link><Link className={styles.textLink} href="/contact">Discuss your vehicle first</Link></div>
         </section>}
 
         <section className={styles.processSection} aria-labelledby="process-heading"><div className={styles.sectionHeading}><div><p className={styles.eyebrow}>A CONSIDERED PROCESS</p><h2 id="process-heading">Care, from start to finish.</h2></div><p>Every vehicle has a different starting point. The agreed scope guides the work.</p></div><ol className={styles.processGrid}>{content.process.map((step, index) => <li key={step.title}><span className={styles.stepNumber}>{String(index + 1).padStart(2, "0")}</span><h3>{step.title}</h3><p>{step.body}</p></li>)}</ol></section>
 
         {isCoating && <>
           <section className={`${styles.section} ${styles.filmLayout}`} aria-labelledby="film-heading"><CeramicFilm /><div><p className={styles.eyebrow}>BEYOND THE REFLECTION</p><h2 id="film-heading">Preparation is part<br /><em>of the finish.</em></h2><p className={styles.bodyCopy}>The coating is one part of the process. The surface beneath it, careful application, and the first days of aftercare all deserve attention.</p><p className={styles.bodyCopy}>We discuss your paint, your priorities, and any additional correction before confirming the work. You leave with guidance for looking after the finish.</p><Link className={styles.textLink} href="/contact">Discuss your coating options</Link></div></section>
-          <section className={styles.section} aria-labelledby="coating-comparison-heading"><div className={styles.sectionHeading}><div><p className={styles.eyebrow}>THE RIGHT FOUNDATION</p><h2 id="coating-comparison-heading">Clean. Refine. Protect.</h2></div><p>A coating protects the prepared finish. It does not replace the steps that come before it.</p></div><div className={styles.comparison}>{careStages.map((stage) => <article className={styles.comparisonCard} key={stage.slug}><span className={styles.stepNumber}>{stage.number}</span><h3>{stage.title}</h3><p>{stage.detail}</p><p className={styles.comparisonNote}>{stage.boundary}</p>{stage.slug !== service.slug && d.services.some((item) => item.slug === stage.slug) && <Link className={styles.textLink} href={`/services/${stage.slug}`}>View {stage.service.toLowerCase()}</Link>}</article>)}</div></section>
+          <section className={styles.section} aria-labelledby="coating-comparison-heading"><div className={styles.sectionHeading}><div><p className={styles.eyebrow}>THE RIGHT FOUNDATION</p><h2 id="coating-comparison-heading">Clean. Refine. Protect.</h2></div><p>A coating protects the prepared finish. It does not replace the steps that come before it.</p></div><div className={styles.comparison}>{careStages.map((stage) => <article className={styles.comparisonCard} key={stage.slug}><span className={styles.stepNumber}>{stage.number}</span><h3>{stage.title}</h3><p>{stage.detail}</p><p className={styles.comparisonNote}>{stage.boundary}</p>{stage.slug !== service.slug && stage.slug !== serviceFamily(service.slug) && d.services.some((item) => item.slug === stage.slug || serviceFamily(item.slug) === stage.slug) && <Link className={styles.textLink} href={`/services/${stage.slug}`}>View {stage.service.toLowerCase()}</Link>}</article>)}</div></section>
         </>}
 
         <section className={styles.section} aria-labelledby="preparation-heading"><div className={styles.preparationLayout}><div><p className={styles.eyebrow}>BEFORE YOUR VISIT</p><h2 id="preparation-heading">A little preparation.<br /><em>A smoother visit.</em></h2></div><ol className={styles.preparationList}>{content.preparation.map((item) => <li key={item}>{item}</li>)}</ol></div></section>
 
         <section className={`${styles.section} ${styles.faqSection}`} aria-labelledby="faq-heading"><div className={styles.faqLayout}><div><p className={styles.eyebrow}>GOOD QUESTIONS</p><h2 id="faq-heading">Know what<br /><em>to expect.</em></h2><p className={styles.bodyCopy}>A clear understanding of the service is part of a good result.</p></div><div className={styles.faqs}>{getServiceFaqs(service).map((faq) => <details key={faq.question}><summary>{faq.question}<span aria-hidden="true">+</span></summary><p>{faq.answer}</p></details>)}</div></div></section>
 
-        <section className={styles.consultation}><p className={styles.eyebrow}>{service.name.toUpperCase()}</p><h2>Ready to get started?</h2><p>Choose a time and tell us about your car. We will confirm the details that matter before the work begins.</p><div className={styles.actions}><Link className="button" href={bookingHref}>Book {service.name.toLowerCase()}</Link><Link className={styles.textLink} href="/contact">Ask a question</Link></div></section>
+        <section className={styles.consultation}><p className={styles.eyebrow}>{service.name.toUpperCase()}</p><h2>Ready to get started?</h2><p>Choose a time and tell us about your car. We will confirm the details that matter before the work begins.</p><div className={styles.actions}><Link className="button" href={bookingHref}>{bookingActionLabel(service, `Book ${service.name.toLowerCase()}`)}</Link><Link className={styles.textLink} href="/contact">Ask a question</Link></div></section>
 
         {related.length > 0 && <section className={styles.section} aria-labelledby="related-heading"><div className={styles.sectionHeading}><div><p className={styles.eyebrow}>MORE SERVICES</p><h2 id="related-heading">Other ways to care for your car.</h2></div><Link className={styles.textLink} href="/services">View all services</Link></div><ServiceCards services={related} compact /></section>}
       </div>

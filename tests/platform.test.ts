@@ -148,7 +148,7 @@ test("Relational platform integration", async (t) => {
       },
     );
     await t.test(
-      "Square-enabled standard details require 50 percent while ceramic remains quote-based",
+      "Square-enabled standard details and priced coatings take the deposit while quote-only services do not",
       async () => {
         const business = await settings();
         assert.equal(
@@ -160,6 +160,10 @@ test("Relational platform integration", async (t) => {
         )!;
         assert.equal(
           bookingDepositCents(ceramic, 55000, business, "square"),
+          27500,
+        );
+        assert.equal(
+          bookingDepositCents({ ...ceramic, pricing_mode: "quote" }, 55000, business, "square"),
           0,
         );
       },

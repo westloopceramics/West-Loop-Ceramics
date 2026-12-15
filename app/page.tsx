@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { publicData } from "@/lib/platform/public";
 import { servicePrice } from "@/lib/service-content";
+import { familyFromPrice, familyOptions, familyPath, serviceFamilies } from "@/lib/service-families";
 import { siteUrl } from "@/lib/platform/settings";
 import { businessSchema, faqSchema, pageMetadata, serializeStructuredData, structuredData, websiteSchema, webPageSchema } from "@/lib/seo";
 import { PageShell } from "@/components/westloop/PageShell";
@@ -26,23 +27,11 @@ const questions = [
 
 export default async function Home() {
   const { business, services, reviews } = await publicData();
-  const coating = services.find((s) => s.slug === "ceramic-coating");
-  const fullDetail = services.find((s) => s.slug === "full-detail");
-  const detailing = ["mini-detail", "interior-detail", "exterior-detail", "maintenance-detail"].flatMap((slug) => services.filter((s) => s.slug === slug));
-  // Lowest listed price across the bookable details, so "From $…" follows the prices set in the admin.
-  const detailPrices = services.filter((s) => ["mini-detail", "interior-detail", "exterior-detail", "full-detail"].includes(s.slug) && s.pricing_mode !== "quote").map((s) => s.price_cents);
-  const detailFrom = detailPrices.length
-    ? "From " + new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: Math.min(...detailPrices) % 100 ? 2 : 0 }).format(Math.min(...detailPrices) / 100)
-    : "From $250";
-  const featured = [
-    { slug: "full-detail", purpose: "Choose your detail", copy: "A hand wash, mini detail, interior detail, exterior detail or full detail, built around what your vehicle needs today.", image: "/brand/photos/green-car-foam.webp", imageAlt: "Green sports car covered in hand wash foam", displayPrice: detailFrom },
-    { slug: "paint-correction", purpose: "Improve the paint", copy: "Measured machine polishing for swirls, haze, and fine marks.", image: "/brand/photos/paint-beading.webp", imageAlt: "Water beading on black paint beside a microfiber towel" },
-    { slug: "ceramic-coating", purpose: "Protect the finish", copy: "Prepared paint, richer gloss, and easier maintenance with lasting protection.", image: "/brand/photos/mercedes-foam.webp", imageAlt: "Black Mercedes covered in foam during coating preparation" },
-  ].flatMap((item) => {
-    const service = services.find((s) => s.slug === item.slug);
-    return service ? [{ ...item, service }] : [];
-  });
-  const coatingBooking = coating ? `/booking?service=${coating.id}` : "/contact";
+  // Each category's options and "From" price follow whatever is set (and active) in the admin.
+  const categories = serviceFamilies.map((family) => ({ family, options: familyOptions(services, family.key) })).filter(({ options }) => options.length > 0);
+  const detailing = familyOptions(services, "detailing");
+  const detailFrom = familyFromPrice(detailing);
+  const coatings = familyOptions(services, "ceramic-coating");
   const schema = structuredData([
     businessSchema(siteUrl(), business),
     websiteSchema(siteUrl(), business.name),
@@ -55,30 +44,30 @@ export default async function Home() {
       <CinematicHero />
       <section className={styles.quickServices} id="detailing" aria-labelledby="choose-care-heading"><div className="wrap" id="services">
         <div className={styles.quickHeading}><div><p className="eyebrow">YOUR CAR. THE RIGHT CARE.</p><h2 id="choose-care-heading">What does your car need?</h2></div><Link className="text-link" href="/services">All services &amp; prices</Link></div>
-        <div className={styles.quickGrid}>{featured.map(({ purpose, copy, image, imageAlt, displayPrice, service }) => <article className={styles.quickCard} key={service.id}>
-          <div className={styles.quickMedia}><Image src={image} alt={imageAlt} fill sizes="(max-width: 760px) 100vw, 33vw" /></div>
+        <div className={styles.quickGrid}>{categories.map(({ family, options }) => <article className={styles.quickCard} key={family.key}>
+          <div className={styles.quickMedia}><Image src={family.image} alt={family.imageAlt} fill sizes="(max-width: 760px) 100vw, 33vw" /></div>
           <div className={styles.quickCardBody}>
-            <p className={styles.purpose}>{purpose}</p><h3>{service.slug === "full-detail" ? "Detailing" : service.name}</h3><p>{copy}</p>
-            <div className={styles.quickPrice}><strong>{displayPrice ?? servicePrice(service)}</strong><Link href={service.slug === "full-detail" ? "/services#all-services" : `/services/${service.slug}`}>See details</Link></div>
-            <Link className={`button small ${styles.quickBook}`} href={service.slug === "full-detail" ? "/booking" : `/booking?service=${encodeURIComponent(service.id)}`}>{service.slug === "full-detail" ? "Choose your detail" : service.slug === "ceramic-coating" || service.pricing_mode === "quote" ? "Request a consultation" : `Book ${service.name.toLowerCase()}`}</Link>
+            <p className={styles.purpose}>{family.purpose}</p><h3><Link href={familyPath(family.key)}>{family.name}</Link></h3><p>{family.copy}</p>
+            <div className={styles.quickPrice}><strong>{familyFromPrice(options)}</strong><Link href={familyPath(family.key)}>{options.length} {options.length === 1 ? "option" : "options"}</Link></div>
+            <Link className={`button small ${styles.quickBook}`} href={familyPath(family.key)}>{family.cta}</Link>
           </div>
         </article>)}</div>
       </div></section>
-      {fullDetail && <section className={`${styles.detailingFeature} wrap`} id="full-detail" aria-labelledby="detailing-heading">
+      {detailing.length > 0 && <section className={`${styles.detailingFeature} wrap`} id="full-detail" aria-labelledby="detailing-heading">
         <div className={styles.detailingImage}><Image src="/brand/photos/hand-wash.webp" alt="Detailer hand washing a black car with a sponge" fill sizes="(max-width: 760px) 100vw, 48vw" /></div>
         <div className={styles.detailingCopy}><p className="eyebrow">CAR DETAILING IN CHICAGO</p><h2 id="detailing-heading">From a hand wash<br /><em>to a full detail.</em></h2>
           <p>Every detail starts with a careful hand wash. Choose a Mini Detail to stay fresh between visits, an Interior Detail for the cabin you touch every day, an Exterior Detail for the paint, glass, and wheels, or a Full Detail to bring everything together in one visit. A Maintenance Detail keeps it that way on a regular routine.</p>
           <div className={styles.detailingPrice}><strong>{detailFrom}</strong><span>Mini · Interior · Exterior · Full detail</span></div>
-          <div className={styles.links}><Link className="button" href="/booking">Choose your detail</Link><Link className="text-link" href="/services#all-services">Compare details</Link></div>
+          <div className={styles.links}><Link className="button" href={familyPath("detailing")}>Choose your detail</Link><Link className="text-link" href="/booking">Book now</Link></div>
           {detailing.length > 0 && <div className={styles.focusedDetails}><p>Choose your detail</p>{detailing.map((service) => <Link key={service.id} href={`/services/${service.slug}`}><span>{service.name}</span><strong>{servicePrice(service)}</strong></Link>)}</div>}
         </div>
       </section>}
-      {coating && <section className={`${styles.coating} wrap`} id="ceramic-coating">
+      {coatings.length > 0 && <section className={`${styles.coating} wrap`} id="ceramic-coating">
         <div className={styles.featureHeading}>
           <p className="eyebrow">CERAMIC COATING</p><h2>Love the finish?<br /><em>Help protect it.</em></h2>
           <p>Ceramic coating starts with preparation. We assess the paint, explain any refinement it needs, then build a protected, high-gloss finish that is easier to maintain over time.</p>
-          <div className={styles.featurePrice}><span>{servicePrice(coating)}</span><small>Preparation and vehicle condition guide the final scope.</small></div>
-          <div className={styles.links}><Link className="button" href={coatingBooking}>Request a consultation</Link><Link className="text-link" href="/services/ceramic-coating">See coating details</Link></div>
+          <div className={styles.featurePrice}><span>{familyFromPrice(coatings)}</span><small>{coatings.map((option) => option.name.replace(/ Ceramic Coating$/, "")).join(" · ")} coverage. Preparation and vehicle condition guide the final scope.</small></div>
+          <div className={styles.links}><Link className="button" href={familyPath("ceramic-coating")}>Choose your coating</Link><Link className="text-link" href="/contact">Ask about your vehicle</Link></div>
         </div>
         <div className={styles.featureVisual}><CeramicFilm /></div>
       </section>}

@@ -1,3 +1,4 @@
+import { isCeramicCoating, serviceFamily } from "./service-families";
 import type { Service } from "./platform/types";
 
 type Question = { question: string; answer: string };
@@ -290,7 +291,20 @@ export const serviceContent: Record<string, ServiceContent> = {
 };
 
 export function getServiceContent(service: Service): ServiceContent {
-  return serviceContent[service.slug] ?? {
+  if (serviceContent[service.slug]) return serviceContent[service.slug];
+  // Options added in the admin (e.g. "2-Year Ceramic Coating") use their family's guide,
+  // with the studio's own name and description leading the page.
+  const family = serviceFamily(service.slug);
+  const familyContent = family && family !== "detailing" ? serviceContent[family] : undefined;
+  if (familyContent) return {
+    ...familyContent,
+    introduction: service.description || familyContent.introduction,
+    related: [...familyContent.related],
+    // The family guide describes choosing between levels; each option page is already one level.
+    guide: undefined,
+    metadata: `${service.name} in Chicago's West Loop. ${service.description || familyContent.metadata}`.trim(),
+  };
+  return {
     eyebrow: service.category,
     headline: service.name,
     introduction: service.description,
@@ -333,7 +347,7 @@ export function getServiceFaqs(service: Service): Question[] {
     { question: `How much does ${serviceName} cost?`, answer: priceAnswer },
     ...(service.duration_minutes > 0 ? [{
       question: `How long does ${serviceName} take?`,
-      answer: `The current appointment estimate is ${serviceDuration(service.duration_minutes)}. Vehicle size, condition, and the agreed work can change that timing. We confirm drop-off and collection arrangements for your visit.${service.slug === "ceramic-coating" ? " Coating cure and first-wash guidance are confirmed separately for the product applied." : ""}`,
+      answer: `The current appointment estimate is ${serviceDuration(service.duration_minutes)}. Vehicle size, condition, and the agreed work can change that timing. We confirm drop-off and collection arrangements for your visit.${isCeramicCoating(service.slug) ? " Coating cure and first-wash guidance are confirmed separately for the product applied." : ""}`,
     }] : []),
     ...getServiceContent(service).faqs,
   ];
