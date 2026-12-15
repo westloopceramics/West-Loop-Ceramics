@@ -71,13 +71,13 @@ test("multi-service bookings remain one correctly priced, scheduled and idempote
       assert.ok(repriced.every((line) => [exterior.id, interior.id].includes(line.service_id)));
     });
 
-    await t.test("full detail and ceramic fit together, require consultation in either order and expose combined availability", async () => {
+    await t.test("full detail and ceramic fit together in either order, are priced like any service and expose combined availability", async () => {
       for (const [index, pair] of [[full, ceramic], [ceramic, full]].entries()) {
         const request = input(pair.map((service) => ({ service_id: service.id })), futureDay(21 + index * 7));
         const result = await createBooking(request);
         assert.equal(result.booking.duration_minutes, 600);
-        assert.equal(result.booking.deposit_cents, 0);
-        assert.equal(result.booking.service_snapshot.requires_quote, true);
+        assert.equal(result.booking.service_snapshot.requires_quote, false);
+        assert.ok(result.booking.price_cents && result.booking.price_cents > 0);
         assert.match(result.booking.service_name, /Full Detail/);
         assert.match(result.booking.service_name, /Ceramic Coating · 2 Year/);
       }
