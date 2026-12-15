@@ -162,7 +162,7 @@ test("pay-first bookings charge the deposit before an appointment exists", async
     await t.test("a consultation-only service books without a card", async (t) => {
       const square = squareMock();
       t.mock.method(globalThis, "fetch", square.fetchMock);
-      const ceramic = (await query<{ id: string }>("SELECT id FROM wl.services WHERE slug='ceramic-coating'"))[0];
+      const ceramic = (await query<{ id: string }>("SELECT id FROM wl.services WHERE slug='maintenance-detail'"))[0];
       const nextDay = new Date(day.getTime() + 86_400_000);
       while (nextDay.getUTCDay() === 0) nextDay.setUTCDate(nextDay.getUTCDate() + 1);
       const response = await post(booking({ service_id: ceramic.id, date: nextDay.toISOString().slice(0, 10), start_minute: 480 }));
