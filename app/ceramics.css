@@ -289,20 +289,6 @@
   .ceramics-site .button, .ceramics-site .ceramics-menu-icon i, .ceramics-site .ceramics-nav > a::after { transition: none; }
 }
 
-/* A quiet maker signature below the studio footer. */
-/* Wordmark proportions and symbol from operopsy.com; DM Sans is subset to the logo. */
-@font-face{font-family:"Operopsy Wordmark";src:url("/brand/operopsy/wordmark.woff2") format("woff2");font-style:normal;font-weight:650;font-display:swap}
-.ceramics-site .operopsy-credit{display:block;border-top:1px solid #343538;background:#101213;color:#aaa69f;padding:15px 0;text-decoration:none}
-.ceramics-site .operopsy-credit-inner{display:flex;justify-content:space-between;align-items:center;gap:20px}
-.ceramics-site .operopsy-signature{display:inline-flex;align-items:center;gap:8px;flex-shrink:0;min-height:40px;max-width:100%;color:#ded4c5;font-family:"Operopsy Wordmark",Arial,sans-serif;font-size:26px;letter-spacing:-1.6px;font-weight:650;line-height:1;white-space:nowrap;text-decoration:none}
-.ceramics-site .operopsy-symbol{width:24px;height:27px;border:6px solid currentColor;transform:rotate(-17deg);border-radius:2px;margin-right:2px;flex-shrink:0}
-.ceramics-site .operopsy-credit p{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:flex-end;gap:4px;margin:0;color:#aaa69f;font-size:11px;line-height:1.8}
-.ceramics-site .operopsy-credit p>strong{font-weight:500;color:#ded4c5;text-decoration:underline;text-underline-offset:3px;text-decoration-color:#756d63}
-.ceramics-site .operopsy-credit:hover{background:#191c1d}
-.ceramics-site .operopsy-credit:hover :is(.operopsy-signature,strong){color:#fff;text-decoration-color:currentColor}
-.ceramics-site .operopsy-credit:focus-visible{outline:2px solid #ded4c5;outline-offset:-5px}
-.ceramics-site .operopsy-credit p>span{margin-left:14px;color:#aaa69f}
-@media(max-width:760px){.ceramics-site .operopsy-credit-inner{align-items:flex-start;flex-direction:column;gap:12px}.ceramics-site .operopsy-credit p{justify-content:flex-start}.ceramics-site .operopsy-credit p>span{display:block;width:100%;margin-left:0}}
 
 /* Generous appointment date targets, independent of the browser's small popup. */
 .booking-date-picker { border: 1px solid var(--line, #d8ded8); border-radius: 18px; padding: 24px; margin: 20px 0; width: 100%; max-width: 640px; background: #fff; }
@@ -341,3 +327,5 @@
 @media(max-width:1100px){.ceramics-site .ceramics-header[data-home="true"] .ceramics-nav{background:#111619;border-color:#ffffff30;color:#f4f0e8}}
 .ceramics-site .button,.ceramics-site .button:is(.outline,.light,.gold){border-radius:999px}
 .ceramics-site .ceramics-header[data-home="true"] .ceramics-menu-icon i{background:#f4f0e8}
+.ceramics-site .website-partner > p:not(.eyebrow) { max-width: 640px; font-size: 17px; line-height: 1.7; }
+.ceramics-site .website-partner-actions { margin-top: 34px; }
