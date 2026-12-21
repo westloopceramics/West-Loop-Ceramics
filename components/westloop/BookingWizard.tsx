@@ -20,6 +20,10 @@ import {
   selfServiceDepositCents,
   servicePackages,
   vehicleSizeLabel,
+  vehicleTypes,
+  addOnGroup,
+  quotedVehicle,
+  MINIVAN_PRICE_NOTE,
   type BookingServiceChoice,
 } from "@/lib/booking-options";
 type Draft = {
@@ -27,6 +31,7 @@ type Draft = {
   make: string;
   model: string;
   year: number;
+  color: string;
   vehicle_type: string;
   condition: string;
   date: string;
@@ -76,6 +81,7 @@ export function BookingWizard({
       make: "",
       model: "",
       year: new Date().getFullYear(),
+      color: "",
       vehicle_type: "",
       condition: "",
       date: "",
@@ -130,7 +136,9 @@ export function BookingWizard({
       paymentsEnabled && selection
         ? selfServiceDepositCents(selection, business.deposit_percent, !admin && Boolean(cardPayment))
         : 0,
-    payFirst = !admin && deposit > 0 && Boolean(cardPayment);
+    payFirst = !admin && deposit > 0 && Boolean(cardPayment),
+    minivan = quotedVehicle(draft.vehicle_type),
+    quoteLabel = minivan ? MINIVAN_PRICE_NOTE : "By quote";
   function toggleService(selected: Service) {
     setDraft((current) => {
       const removing = current.services.some((choice) => choice.service_id === selected.id);
@@ -416,10 +424,10 @@ export function BookingWizard({
                       <div className="booking-addon-grid">
                         {availableAddOns.map((item) => {
                           const selected = (choice.addons || []).includes(item.id);
-                          const otherSelection = selectedServices.find(({ choice: other }) => other.service_id !== choice.service_id && other.addons?.includes(item.id));
+                          const otherSelection = selectedServices.find(({ choice: other }) => other.service_id !== choice.service_id && other.addons?.some((id) => addOnGroup(id) === addOnGroup(item.id)));
                           return (
                             <label className="booking-addon" data-selected={selected} data-unavailable={Boolean(otherSelection)} key={item.id}>
-                              <input type="checkbox" checked={selected} disabled={Boolean(otherSelection)} onChange={() => setServiceOptions(selectedService.id, { addons: selected ? (choice.addons || []).filter((id) => id !== item.id) : [...(choice.addons || []), item.id] })} />
+                              <input type="checkbox" checked={selected} disabled={Boolean(otherSelection)} onChange={() => setServiceOptions(selectedService.id, { addons: selected ? (choice.addons || []).filter((id) => id !== item.id) : [...(choice.addons || []).filter((id) => addOnGroup(id) !== addOnGroup(item.id)), item.id] })} />
                               <span><strong>{item.name} · {item.priceCents === null ? "By quote" : money(item.priceCents)}</strong><small>{otherSelection ? `Already added with ${otherSelection.service.name}. You only pay for this upgrade once.` : item.description}</small></span>
                               <b>{selected ? "Added" : otherSelection ? "Included" : "+ Add"}</b>
                             </label>
@@ -442,6 +450,7 @@ export function BookingWizard({
               {field("Make", "make")}
               {field("Model", "model")}
               {field("Year", "year", "number")}
+              {field("Color", "color")}
               <label className="field">
                 <span>Vehicle size</span>
                 <select
@@ -450,13 +459,16 @@ export function BookingWizard({
                   onChange={(e) => set("vehicle_type", e.target.value)}
                 >
                   <option value="" disabled>Select vehicle size</option>
-                  {["Sedan", "SUV", "Truck"].map((x) => (
+                  {vehicleTypes.map((x) => (
                     <option key={x} value={x}>
                       {vehicleSizeLabel(selectedServices.length === 1 ? service?.slug : undefined, x)}
                     </option>
                   ))}
                 </select>
               </label>
+              {quotedVehicle(draft.vehicle_type) && (
+                <p className="small-note wide">{MINIVAN_PRICE_NOTE}. Mini vans are priced when we see the vehicle.</p>
+              )}
               <label className="field wide">
                 <span>Condition / special care (optional)</span>
                 <textarea
@@ -522,9 +534,9 @@ export function BookingWizard({
             <section className="booking-review" aria-label="Your appointment">
               <p className="eyebrow">YOUR APPOINTMENT</p>
               <div className="booking-review-grid">
-                <div><span>Selected services</span>{selection?.items.map((item) => <div className="booking-review-service" key={item.service.id}><strong>{item.service.name}</strong><small>{item.selectedPackage?.name || vehicleSizeLabel(item.service.slug, draft.vehicle_type)} · {item.totalCents === null ? "By quote" : money(item.totalCents)}</small></div>)}</div>
+                <div><span>Selected services</span>{selection?.items.map((item) => <div className="booking-review-service" key={item.service.id}><strong>{item.service.name}</strong><small>{item.selectedPackage?.name || vehicleSizeLabel(item.service.slug, draft.vehicle_type)} · {item.totalCents === null ? (minivan ? MINIVAN_PRICE_NOTE : "By quote") : money(item.totalCents)}</small></div>)}</div>
                 <div><span>When</span><strong>{draft.date}</strong><small>{timeLabel(draft.start_minute)} CT</small></div>
-                <div className="booking-review-price"><span>{price === null ? "Final estimate" : startingPrice ? "Starting at" : "Your estimate"}</span><strong>{price === null ? "By quote" : money(price)}</strong>{price === null && Boolean(selection?.knownCents) && <small>{money(selection?.knownCents ?? 0)} in priced services & upgrades, plus quoted items.</small>}{upgradeCount > 0 && <small>Includes {upgradeCount} upgrade{upgradeCount === 1 ? "" : "s"}</small>}{deposit > 0 && <small>{money(deposit)} due now</small>}</div>
+                <div className="booking-review-price"><span>{price === null ? "Final estimate" : startingPrice ? "Starting at" : "Your estimate"}</span><strong>{price === null ? quoteLabel : money(price)}</strong>{price === null && Boolean(selection?.knownCents) && <small>{money(selection?.knownCents ?? 0)} in priced services & upgrades, plus quoted items.</small>}{upgradeCount > 0 && <small>Includes {upgradeCount} upgrade{upgradeCount === 1 ? "" : "s"}</small>}{deposit > 0 && <small>{money(deposit)} due now</small>}</div>
               </div>
             </section>
             <h3 className="booking-details-heading">YOUR DETAILS</h3>
@@ -611,7 +623,9 @@ export function BookingWizard({
           </button>
         </div>
         <p className="small-note">
-          {payFirst && quoteBased
+          {payFirst && minivan
+            ? `A deposit of ${money(deposit)}, 25% of the $275 mini van base price, is charged now to reserve this time. We give you the exact quote when we inspect the van, and the remaining balance is due at your appointment.`
+            : payFirst && quoteBased
             ? `A ${business.deposit_percent}% deposit of ${money(deposit)} on your priced services is charged now to reserve this time. Items marked “By quote” are priced with you before that work begins, and the remaining balance is due at your appointment.`
             : consultationOnly
             ? "No payment is collected now. We will look at your vehicle in person, then price the work and book it with you at the shop, where the deposit is paid."
@@ -637,7 +651,7 @@ export function BookingWizard({
           return <div className="booking-summary-service" key={selectedService.id}>
             <div className="summary-row">
               <span>{selectedService.name}{item?.selectedPackage && <small>{item.selectedPackage.name}</small>}</span>
-              <strong>{money(item?.baseCents ?? null)}</strong>
+              <strong>{minivan && item?.baseCents === null ? MINIVAN_PRICE_NOTE : money(item?.baseCents ?? null)}</strong>
             </div>
             {item?.selectedAddOns.map((addon) => <div className="summary-row summary-addon" key={addon.id}><span>{addon.name}</span><strong>{addon.priceCents === null ? "By quote" : money(addon.priceCents)}</strong></div>)}
             <button type="button" className="booking-remove-service" disabled={busy} onClick={() => { toggleService(selectedService); setStep(0); }} aria-label={`Remove ${selectedService.name}`}>Remove</button>
@@ -649,7 +663,7 @@ export function BookingWizard({
           <span>Vehicle</span>
           <strong>
             {draft.make
-              ? draft.make + " " + draft.model
+              ? [draft.color, draft.make, draft.model].filter(Boolean).join(" ")
               : vehicleSizeLabel(service?.slug, draft.vehicle_type)}
           </strong>
         </div>

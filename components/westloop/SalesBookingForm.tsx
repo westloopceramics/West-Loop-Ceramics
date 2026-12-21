@@ -2,14 +2,14 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { action, type RecordData } from "./AdminControls";
 import { JobPayments } from "./JobPayments";
-import { bookingAddOns, bookingCartSelection, defaultServicePackage, servicePackages, type BookingServiceChoice } from "@/lib/booking-options";
+import { bookingAddOns, bookingCartSelection, defaultServicePackage, servicePackages, vehicleTypes, type BookingServiceChoice } from "@/lib/booking-options";
 import { dateToday, money, timeLabel, type Service, type BusinessSettings } from "@/lib/platform/types";
 import { loadAdminBookingTimes, nextAdminBookingTime, type AdminBookingTime } from "@/lib/admin-booking-times";
 import { businessHoursForDay } from "@/lib/platform/business-hours";
 import styles from "./SalesBookingForm.module.css";
 
 type Contact = { id: string; first_name: string; last_name: string; phone: string; email: string };
-type Vehicle = { id: string; year: number; make: string; model: string; type: string };
+type Vehicle = { id: string; year: number; make: string; model: string; type: string; color?: string };
 const dollars = (amount: number | null | undefined) => amount == null ? "" : (amount / 100).toFixed(2);
 function cents(value: string) {
   if (!/^\d+(\.\d{1,2})?$/.test(value.trim())) return null;
@@ -31,7 +31,7 @@ export function SalesBookingForm({ services, business, lead, onComplete }: {
   lead?: { id: string; name: string; email: string; phone: string }; onComplete: () => void;
 }) {
   const [contact, setContact] = useState({ first_name: lead?.name.split(" ")[0] || "", last_name: lead?.name.split(" ").slice(1).join(" ") || "", email: lead?.email || "", phone: lead?.phone || "" });
-  const [vehicle, setVehicle] = useState({ year: new Date().getFullYear(), make: "", model: "", vehicle_type: "Sedan" });
+  const [vehicle, setVehicle] = useState({ year: new Date().getFullYear(), make: "", model: "", color: "", vehicle_type: "Sedan" });
   const [search, setSearch] = useState(""), [matches, setMatches] = useState<Contact[]>([]), [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [choices, setChoices] = useState<BookingServiceChoice[]>([]), [date, setDate] = useState(dateToday()), [start, setStart] = useState(-1);
   const [channel, setChannel] = useState<"walk-in" | "phone">(lead ? "phone" : "walk-in");
@@ -102,13 +102,13 @@ export function SalesBookingForm({ services, business, lead, onComplete }: {
   }, [scheduleKey, walkIn, scheduleRetry]);
   function applyVehicle(v: Vehicle) {
     setSavedVehicle(v.id);
-    setVehicle({ year: v.year, make: v.make, model: v.model, vehicle_type: v.type });
+    setVehicle({ year: v.year, make: v.make, model: v.model, color: v.color || "", vehicle_type: v.type });
   }
   async function chooseCustomer(c: Contact) {
     const lookup = ++customerRequest.current;
     setContact({ first_name: c.first_name, last_name: c.last_name, email: c.email, phone: c.phone });
     setSearch(""); setMatches([]); setVehicles([]); setSavedVehicle("");
-    setVehicle({ year: new Date().getFullYear(), make: "", model: "", vehicle_type: "Sedan" });
+    setVehicle({ year: new Date().getFullYear(), make: "", model: "", color: "", vehicle_type: "Sedan" });
     try {
       const r = await fetch(`/api/manage?section=customers&id=${c.id}`);
       const d = await r.json();
@@ -179,7 +179,8 @@ export function SalesBookingForm({ services, business, lead, onComplete }: {
     for (const key of ["make", "model"] as const) {
       if (!vehicle[key].trim() || vehicle[key].trim().length > 80) return showIssue(`Enter the vehicle ${key} (up to 80 characters).`, key);
     }
-    if (!["Sedan", "SUV", "Truck"].includes(vehicle.vehicle_type)) return showIssue("Choose the vehicle size.", "vehicle_type");
+    if (!(vehicleTypes as readonly string[]).includes(vehicle.vehicle_type)) return showIssue("Choose the vehicle size.", "vehicle_type");
+    if (vehicle.color.trim().length > 40) return showIssue("Enter the vehicle color (up to 40 characters).", "color");
     return true;
   }
   function validateServices() {
@@ -245,8 +246,8 @@ export function SalesBookingForm({ services, business, lead, onComplete }: {
         {matches.length > 0 && <div className={styles.customerResults}>{matches.map(c => <button type="button" key={c.id} onClick={() => void chooseCustomer(c)}><strong>{c.first_name} {c.last_name}</strong><small>{c.phone} · {c.email}</small></button>)}</div>}
         <div className={styles.fieldGrid}>{([['first_name','First name'],['last_name','Last name'],['phone','Phone'],['email','Email']] as const).map(([key,label]) => <label className="field" key={key}><span>{label}</span><input name={key} maxLength={key === "email" ? 180 : key === "phone" ? 25 : 80} type={key === "email" ? "email" : key === "phone" ? "tel" : "text"} autoComplete={key === "first_name" ? "given-name" : key === "last_name" ? "family-name" : key === "phone" ? "tel" : "email"} value={contact[key]} required onChange={e => setContact({ ...contact, [key]: e.target.value })} /></label>)}</div>
         <h4 className={styles.subheading}>Vehicle</h4>
-        {vehicles.length > 0 && <label className="field"><span>{vehicles.length === 1 ? "Saved vehicle selected" : "Choose a saved vehicle"}</span><select value={savedVehicle} onChange={e => { const v = vehicles.find(v => v.id === e.target.value); if (v) applyVehicle(v); else { setSavedVehicle(""); setVehicle({ year: new Date().getFullYear(), make: "", model: "", vehicle_type: "Sedan" }); } }}><option value="">Enter a new vehicle</option>{vehicles.map(v => <option value={v.id} key={v.id}>{v.year} {v.make} {v.model}</option>)}</select></label>}
-        <div className={styles.fieldGrid}><label className="field"><span>Year</span><input name="year" type="number" min={1900} max={new Date().getFullYear()+2} required value={vehicle.year} onChange={e => { setSavedVehicle(""); setVehicle({ ...vehicle, year: Number(e.target.value) }); }} /></label><label className="field"><span>Vehicle size</span><select name="vehicle_type" value={vehicle.vehicle_type} onChange={e => { setSavedVehicle(""); setVehicle({ ...vehicle, vehicle_type: e.target.value }); }}>{["Sedan","SUV","Truck"].map(v => <option key={v}>{v}</option>)}</select></label>{([['make','Make'],['model','Model']] as const).map(([key,label]) => <label className="field" key={key}><span>{label}</span><input name={key} maxLength={80} value={vehicle[key]} required onChange={e => { setSavedVehicle(""); setVehicle({ ...vehicle, [key]: e.target.value }); }} /></label>)}</div>
+        {vehicles.length > 0 && <label className="field"><span>{vehicles.length === 1 ? "Saved vehicle selected" : "Choose a saved vehicle"}</span><select value={savedVehicle} onChange={e => { const v = vehicles.find(v => v.id === e.target.value); if (v) applyVehicle(v); else { setSavedVehicle(""); setVehicle({ year: new Date().getFullYear(), make: "", model: "", color: "", vehicle_type: "Sedan" }); } }}><option value="">Enter a new vehicle</option>{vehicles.map(v => <option value={v.id} key={v.id}>{[v.year, v.color, v.make, v.model].filter(Boolean).join(" ")}</option>)}</select></label>}
+        <div className={styles.fieldGrid}><label className="field"><span>Year</span><input name="year" type="number" min={1900} max={new Date().getFullYear()+2} required value={vehicle.year} onChange={e => { setSavedVehicle(""); setVehicle({ ...vehicle, year: Number(e.target.value) }); }} /></label><label className="field"><span>Vehicle size</span><select name="vehicle_type" value={vehicle.vehicle_type} onChange={e => { setSavedVehicle(""); setVehicle({ ...vehicle, vehicle_type: e.target.value }); }}>{vehicleTypes.map(v => <option key={v} value={v}>{v === "Minivan" ? "Mini Van (quoted)" : v}</option>)}</select></label>{([['make','Make'],['model','Model']] as const).map(([key,label]) => <label className="field" key={key}><span>{label}</span><input name={key} maxLength={80} value={vehicle[key]} required onChange={e => { setSavedVehicle(""); setVehicle({ ...vehicle, [key]: e.target.value }); }} /></label>)}<label className="field"><span>Color</span><input name="color" maxLength={40} value={vehicle.color} onChange={e => setVehicle({ ...vehicle, color: e.target.value })} /></label></div>
       </section>
       <section className={styles.section} aria-labelledby="sale-services-title">
         <div className={styles.sectionHeading}><h3 id="sale-services-title">Services &amp; price</h3><span>2</span></div>

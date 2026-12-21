@@ -43,7 +43,7 @@ export const serviceFamilies: ServiceFamily[] = [
     key: "ceramic-coating",
     name: "Ceramic Coating",
     purpose: "Protect the finish",
-    copy: "Prepared paint, richer gloss, and easier maintenance, with coverage options to match how long you plan to keep the car.",
+    copy: "Prepared paint, richer gloss, and easier maintenance, with coverage options to match how long you plan to keep the car, plus glass, wheel, and interior coating packages.",
     cta: "Choose your coating",
     image: "/brand/photos/mercedes-foam.webp",
     imageAlt: "Black Mercedes covered in foam during coating preparation",
@@ -52,7 +52,7 @@ export const serviceFamilies: ServiceFamily[] = [
 
 export function serviceFamily(slug?: string | null): FamilyKey | null {
   if (!slug) return null;
-  if (slug === "ceramic-coating" || slug.endsWith("-ceramic-coating")) return "ceramic-coating";
+  if (slug === "ceramic-coating" || slug.endsWith("-coating")) return "ceramic-coating";
   if (slug === "paint-correction" || slug.endsWith("-paint-correction")) return "paint-correction";
   if (detailingOrder.includes(slug) || slug.endsWith("-detail")) return "detailing";
   return null;
@@ -60,6 +60,11 @@ export function serviceFamily(slug?: string | null): FamilyKey | null {
 
 export function isCeramicCoating(slug?: string | null) {
   return serviceFamily(slug) === "ceramic-coating";
+}
+
+/** Paint coatings (e.g. "5-Year Ceramic Coating"), as opposed to glass, wheel or interior coating packages. */
+export function isPaintCoating(slug?: string | null) {
+  return slug === "ceramic-coating" || Boolean(slug?.endsWith("-ceramic-coating"));
 }
 
 /**

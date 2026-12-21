@@ -137,7 +137,7 @@ export async function createSquareInvoice(bookingId: string) {
       phone: string;
       vehicle: string;
     }>(
-      "SELECT b.*,c.first_name,c.last_name,c.email,c.phone,v.year||' '||v.make||' '||v.model vehicle FROM wl.bookings b JOIN wl.customers c ON c.id=b.customer_id JOIN wl.vehicles v ON v.id=b.vehicle_id WHERE b.id=$1",
+      "SELECT b.*,c.first_name,c.last_name,c.email,c.phone,concat_ws(' ',v.year,NULLIF(v.color,''),v.make,v.model) vehicle FROM wl.bookings b JOIN wl.customers c ON c.id=b.customer_id JOIN wl.vehicles v ON v.id=b.vehicle_id WHERE b.id=$1",
       [bookingId],
     )
   )[0];

@@ -58,7 +58,8 @@ test("Relational platform integration", async (t) => {
     );
     // These legacy overlap cases explicitly exercise a single-bay studio.
     await query("UPDATE wl.settings SET value=jsonb_set(value,'{booking_capacity}','1'::jsonb) WHERE key='business'");
-    assert.equal(services.length, 8);
+    // Eight seeded services plus the glass, wheel and interior coating packages (migration 13).
+    assert.equal(services.length, 11);
     const owner = await sessionFromToken(
       await login(
         process.env.ADMIN_EMAIL!,

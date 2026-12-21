@@ -14,7 +14,7 @@ import { enqueue, enqueueBooking } from "./outbox";
 import { metaEvent } from "../integrations/providers";
 import { squareEnvironment } from "../integrations/square-reporting";
 import { businessHoursForDay } from "./business-hours";
-import { bookingCartSelection, selfServiceDepositCents } from "../booking-options";
+import { bookingCartSelection, selfServiceDepositCents, vehicleTypes } from "../booking-options";
 import {
   dateToday,
   type Booking,
@@ -66,7 +66,8 @@ export const bookingInput = z.object({
     .int()
     .min(1900)
     .max(new Date().getFullYear() + 2),
-  vehicle_type: z.enum(["Sedan", "SUV", "Truck"]),
+  vehicle_type: z.enum(vehicleTypes),
+  color: z.string().trim().max(40).default(""),
   condition: z.string().max(500).default(""),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   start_minute: z.number().int().min(0).max(1439),
@@ -382,8 +383,9 @@ export async function createBooking(value: unknown, admin = false, options: { pr
     const vid = randomUUID();
     const vehicle = (
       await q<{ id: string }>(
-        `INSERT INTO wl.vehicles(id,customer_id,make,model,year,type,condition) VALUES($1,$2,$3,$4,$5,$6,$7)
-   ON CONFLICT(customer_id,make,model,year,type) DO UPDATE SET condition=$7 RETURNING id`,
+        `INSERT INTO wl.vehicles(id,customer_id,make,model,year,type,condition,color) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+   ON CONFLICT(customer_id,make,model,year,type) DO UPDATE SET condition=$7,
+   color=CASE WHEN $8<>'' THEN $8 ELSE wl.vehicles.color END RETURNING id`,
         [
           vid,
           customerId,
@@ -392,6 +394,7 @@ export async function createBooking(value: unknown, admin = false, options: { pr
           input.year,
           input.vehicle_type,
           input.condition,
+          input.color,
         ],
       )
     ).rows[0];
@@ -538,7 +541,7 @@ export async function bookingById(id: string) {
   return (
     await query<Booking>(
       `SELECT b.*,c.first_name||' '||c.last_name customer_name,c.email,c.phone,
- v.year||' '||v.make||' '||v.model vehicle,COALESCE((SELECT SUM(amount_cents-refunded_cents) FROM wl.payments WHERE booking_id=b.id AND status IN ('paid','partially_refunded','refunded') AND (provider<>'square' OR metadata->>'square_environment'=$2)),0)::int paid_cents
+ concat_ws(' ',v.year,NULLIF(v.color,''),v.make,v.model) vehicle,COALESCE((SELECT SUM(amount_cents-refunded_cents) FROM wl.payments WHERE booking_id=b.id AND status IN ('paid','partially_refunded','refunded') AND (provider<>'square' OR metadata->>'square_environment'=$2)),0)::int paid_cents
  FROM wl.bookings b JOIN wl.customers c ON c.id=b.customer_id JOIN wl.vehicles v ON v.id=b.vehicle_id WHERE b.id=$1`,
       [id, squareEnvironment()],
     )

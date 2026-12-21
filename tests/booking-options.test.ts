@@ -7,9 +7,12 @@ import {
   defaultServicePackage,
   servicePackages,
   vehicleSizeLabel,
+  vehicleTypes,
+  MINIVAN_BASE_CENTS,
   depositBaseCents,
   selfServiceDepositCents,
 } from "../lib/booking-options";
+import { serviceFamily } from "../lib/service-families";
 import { money, type Service } from "../lib/platform/types";
 
 function service(slug: string, price = 25000): Service {
@@ -114,6 +117,7 @@ test("approved upgrades show pair pricing, six-month sealant and explicit quotes
   assert.equal(full.find((item) => item.id === "engine-bay")?.priceCents, 6000);
   assert.equal(full.find((item) => item.id === "headlight-restoration")?.priceCents, 15000);
   assert.match(full.find((item) => item.id === "headlight-restoration")!.description, /both headlights/i);
+  assert.equal(full.find((item) => item.id === "headlight-restoration-single")?.priceCents, 7500);
   for (const id of ["ozone", "tar-removal", "iron-removal"]) {
     assert.equal(full.find((item) => item.id === id)?.priceCents, null);
     const selected = bookingCartSelection([service("full-detail")], "Sedan", [{ service_id: service("full-detail").id, addons: [id, "engine-bay"] }]);
@@ -148,4 +152,41 @@ test("deposits are charged on the priced part of a booking", () => {
   assert.equal(selfServiceDepositCents(levelThree, 25, true), 0, "a by-quote package carries no deposit");
   const priced = bookingCartSelection([exterior], "Sedan", [{ service_id: exterior.id }]);
   assert.equal(selfServiceDepositCents(priced, 25, false), 6250);
+});
+
+test("headlight restoration is $75 per headlight and one option can be chosen per booking", () => {
+  const exterior = service("exterior-detail");
+  assert.equal(bookingSelection(exterior, "Sedan", "", ["headlight-restoration-single"]).addOnCents, 7500);
+  assert.equal(bookingSelection(exterior, "Sedan", "", ["headlight-restoration"]).addOnCents, 15000);
+  assert.throws(() => bookingSelection(exterior, "Sedan", "", ["headlight-restoration-single", "headlight-restoration"]), /one headlight/i);
+  const full = { ...service("full-detail"), id: "00000000-0000-4000-8000-000000000002" };
+  assert.throws(() => bookingCartSelection([exterior, full], "Sedan", [
+    { service_id: exterior.id, addons: ["headlight-restoration-single"] },
+    { service_id: full.id, addons: ["headlight-restoration"] },
+  ]), /only once/);
+});
+
+test("mini vans are quoted on inspection with a deposit of 25% of the $275 base", () => {
+  assert.ok((vehicleTypes as readonly string[]).includes("Minivan"));
+  assert.equal(MINIVAN_BASE_CENTS, 27500);
+  assert.equal(vehicleSizeLabel(undefined, "Minivan"), "Mini Van");
+  const exterior = service("exterior-detail");
+  const cart = bookingCartSelection([exterior], "Minivan", [{ service_id: exterior.id, addons: ["engine-bay"] }]);
+  assert.equal(cart.totalCents, null);
+  assert.equal(cart.requiresQuote, true);
+  assert.equal(depositBaseCents(cart.items), 0);
+  // 25% of the $275 base, taken with the booking-page card form and regardless of the general deposit setting.
+  assert.equal(cart.vehicleDepositCents, 6875);
+  assert.equal(selfServiceDepositCents(cart, 0, true), 6875);
+  assert.equal(selfServiceDepositCents(cart, 50, true), 6875);
+  assert.equal(selfServiceDepositCents(cart, 50, false), 0);
+  assert.equal(bookingCartSelection([exterior], "Sedan", [{ service_id: exterior.id }]).vehicleDepositCents, 0);
+});
+
+test("glass, wheel and interior coatings join the coating family without paint-coating upgrades", () => {
+  for (const slug of ["glass-coating", "wheel-coating", "interior-coating"]) {
+    assert.equal(serviceFamily(slug), "ceramic-coating");
+    assert.deepEqual(bookingAddOns(slug), []);
+  }
+  assert.ok(bookingAddOns("5-year-ceramic-coating").some((item) => item.id === "window-polish"));
 });

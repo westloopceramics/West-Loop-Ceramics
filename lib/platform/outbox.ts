@@ -90,8 +90,8 @@ export async function enqueueBooking(
     )
   ).rows[0];
   const v = (
-    await q<{ year: number; make: string; model: string }>(
-      "SELECT year,make,model FROM wl.vehicles WHERE id=$1",
+    await q<{ year: number; make: string; model: string; color: string }>(
+      "SELECT year,make,model,color FROM wl.vehicles WHERE id=$1",
       [b.vehicle_id],
     )
   ).rows[0];
@@ -109,7 +109,7 @@ export async function enqueueBooking(
     service_name: b.service_name,
     booking_date: b.booking_date,
     booking_time: timeLabel(b.start_minute),
-    vehicle: v.year + " " + v.make + " " + v.model,
+    vehicle: [v.year, v.color, v.make, v.model].filter(Boolean).join(" "),
     total: money(b.price_cents),
     phone: c.phone,
     email: c.email,

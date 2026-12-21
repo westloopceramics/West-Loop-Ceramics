@@ -1,4 +1,4 @@
-import { isCeramicCoating, serviceFamily } from "./service-families";
+import { isCeramicCoating, isPaintCoating, serviceFamily } from "./service-families";
 import type { Service } from "./platform/types";
 
 type Question = { question: string; answer: string };
@@ -295,7 +295,8 @@ export function getServiceContent(service: Service): ServiceContent {
   // Options added in the admin (e.g. "2-Year Ceramic Coating") use their family's guide,
   // with the studio's own name and description leading the page.
   const family = serviceFamily(service.slug);
-  const familyContent = family && family !== "detailing" ? serviceContent[family] : undefined;
+  // Glass, wheel and interior coating packages don't follow the paint-coating guide.
+  const familyContent = family && family !== "detailing" && (family !== "ceramic-coating" || isPaintCoating(service.slug)) ? serviceContent[family] : undefined;
   if (familyContent) return {
     ...familyContent,
     introduction: service.description || familyContent.introduction,

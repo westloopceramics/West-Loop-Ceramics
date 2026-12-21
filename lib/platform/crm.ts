@@ -40,15 +40,15 @@ export async function crmAction(action:string,input:unknown,user:Session){
   });
  }
  if(action==="lead_outcome"){
-  const {id,outcome}=z.object({id:z.uuid(),outcome:z.enum(["call_again","contacted","sold","lost"])}).parse(input);
+  const {id,outcome}=z.object({id:z.uuid(),outcome:z.enum(["call_again","contacted","sold","lost","junk"])}).parse(input);
   return transaction(async q=>{
    if(!(await q("SELECT id FROM wl.leads WHERE id=$1 FOR UPDATE",[id])).rows.length)throw new AppError("Lead not found.",404);
    await q("DELETE FROM wl.lead_tags WHERE lead_id=$1 AND tag_id IN (SELECT id FROM wl.crm_tags WHERE name IN ('Call again','No answer','Sold','Not interested'))",[id]);
    const names=outcome==="call_again"?["No answer","Call again"]:outcome==="sold"?["Sold"]:outcome==="lost"?["Not interested"]:[];
    for(const name of names){const tag=await ensureTag(q,name,outcome==="sold"?"#28715d":outcome==="lost"?"#8f514a":"#926824");await q("INSERT INTO wl.lead_tags(lead_id,tag_id,created_by) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",[id,tag,user.user_id]);}
    // An unanswered call does not establish contact or reserve an appointment.
-   await q("UPDATE wl.leads SET status=CASE WHEN $2='call_again' THEN CASE WHEN status IN ('won','lost') THEN 'new' ELSE status END ELSE $3 END,call_customer=$4,updated_at=now() WHERE id=$1",[id,outcome,outcome==="sold"?"won":outcome==="lost"?"lost":"contacted",outcome==="call_again"]);
-   await audit(q,user.user_id,"lead",id,{call_again:"No answer · call again",contacted:"Customer contacted",sold:"Lead sold",lost:"Not interested"}[outcome]);
+   await q("UPDATE wl.leads SET status=CASE WHEN $2='call_again' THEN CASE WHEN status IN ('won','lost','junk') THEN 'new' ELSE status END ELSE $3 END,call_customer=$4,updated_at=now() WHERE id=$1",[id,outcome,outcome==="sold"?"won":outcome==="lost"?"lost":outcome==="junk"?"junk":"contacted",outcome==="call_again"]);
+   await audit(q,user.user_id,"lead",id,{call_again:"No answer · call again",contacted:"Customer contacted",sold:"Lead sold",lost:"Not interested",junk:"Moved to junk"}[outcome]);
   });
  }
 }

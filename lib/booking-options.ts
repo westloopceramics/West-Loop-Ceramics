@@ -29,7 +29,8 @@ const addOns: Record<string, BookingAddOn> = {
   "trim-restoration": { id: "trim-restoration", name: "Trim Restoration", priceCents: 4500, description: "Revives faded exterior trim for a darker, more even appearance." },
   "overspray-removal": { id: "overspray-removal", name: "Overspray Removal", priceCents: 17500, description: "Condition-based removal of suitable bonded paint mist and contamination." },
   "interior-trim-polish": { id: "interior-trim-polish", name: "Interior Trim Polish", priceCents: 8000, description: "Refines suitable gloss trim to reduce light haze and improve clarity." },
-  "headlight-restoration": { id: "headlight-restoration", name: "Headlight Restoration", priceCents: 15000, description: "Restore clarity and add protection to both headlights. Price includes the pair." },
+  "headlight-restoration-single": { id: "headlight-restoration-single", name: "Headlight Restoration · One headlight", priceCents: 7500, description: "Restore clarity and add protection to one headlight. $75 per headlight." },
+  "headlight-restoration": { id: "headlight-restoration", name: "Headlight Restoration · Both headlights", priceCents: 15000, description: "Restore clarity and add protection to both headlights. $75 per headlight." },
   "window-polish": { id: "window-polish", name: "Window Polish", priceCents: 22500, description: "Deep glass refinement for suitable mineral deposits and bonded contamination." },
   "chrome-polish": { id: "chrome-polish", name: "Chrome Polish", priceCents: 12500, description: "Restores clarity and shine to suitable exterior chrome surfaces." },
   "exhaust-tip-polish": { id: "exhaust-tip-polish", name: "Exhaust Tip Polish", priceCents: 2500, description: "Cleans and refines accessible exhaust tips for a crisp finishing detail." },
@@ -40,15 +41,37 @@ const addOns: Record<string, BookingAddOn> = {
   "car-seat": { id: "car-seat", name: "Car Seat", priceCents: 1000, description: "Surface cleaning for one removable child car seat, when appropriate." },
 };
 
+const headlights = ["headlight-restoration-single", "headlight-restoration"];
+
 const serviceAddOns: Record<string, string[]> = {
+  "mini-detail": [...headlights],
   "interior-detail": ["hair-removal", "heavy-soil", "bio-clean", "ozone", "car-seat", "interior-trim-polish"],
   "deep-interior-cleaning": ["bio-clean", "ozone", "car-seat", "interior-trim-polish"],
-  "exterior-detail": ["ceramic-sealant", "tar-removal", "iron-removal", "trim-restoration", "engine-bay", "headlight-restoration", "exhaust-tip-polish"],
-  "full-detail": ["ceramic-sealant", "engine-bay", "headlight-restoration", "hair-removal", "heavy-soil", "ozone", "tar-removal", "iron-removal"],
-  "ceramic-coating": ["trim-restoration", "window-polish", "chrome-polish", "exhaust-tip-polish"],
-  "paint-correction": ["ceramic-sealant", "trim-restoration", "headlight-restoration", "window-polish", "chrome-polish", "exhaust-tip-polish"],
+  "exterior-detail": ["ceramic-sealant", "tar-removal", "iron-removal", "trim-restoration", "engine-bay", ...headlights, "exhaust-tip-polish"],
+  "full-detail": ["ceramic-sealant", "engine-bay", ...headlights, "hair-removal", "heavy-soil", "ozone", "tar-removal", "iron-removal"],
+  "ceramic-coating": ["trim-restoration", "window-polish", "chrome-polish", "exhaust-tip-polish", ...headlights],
+  "paint-correction": ["ceramic-sealant", "trim-restoration", ...headlights, "window-polish", "chrome-polish", "exhaust-tip-polish"],
   "headlight-restoration": ["ceramic-sealant"],
+  // Glass, wheel and interior coatings are their own packages, without the paint-coating upgrades.
+  "glass-coating": [],
+  "wheel-coating": [],
+  "interior-coating": [],
 };
+
+/** Upgrades that are versions of one another (e.g. one or both headlights): only one can be chosen. */
+export function addOnGroup(id: string): string {
+  return headlights.includes(id) ? "headlight-restoration" : id;
+}
+
+/** Vehicle sizes offered at booking. Mini vans are quoted on request, from a base price. */
+export const vehicleTypes = ["Sedan", "SUV", "Truck", "Minivan"] as const;
+export const MINIVAN_BASE_CENTS = 27500;
+/** Owner-set deposit for a mini van: 25% of the base price, whatever the general deposit setting. */
+export const MINIVAN_DEPOSIT_CENTS = Math.round(MINIVAN_BASE_CENTS * 0.25);
+export const MINIVAN_PRICE_NOTE = "Base price $275, exact quote upon inspection";
+export function quotedVehicle(vehicleType: string) {
+  return vehicleType === "Minivan";
+}
 
 const packages: Record<string, ServicePackage[]> = {
   "ceramic-coating": [
@@ -94,8 +117,10 @@ export function bookingSelection(
   const uniqueIds = [...new Set(addOnIds)];
   const selectedAddOns = uniqueIds.map((id) => availableAddOns.find((item) => item.id === id));
   if (selectedAddOns.some((item) => !item)) throw new Error("Choose valid upgrades for this service.");
+  if (new Set(uniqueIds.map(addOnGroup)).size !== uniqueIds.length) throw new Error("Choose one headlight restoration option.");
 
-  const baseCents = selectedPackage ? selectedPackage.priceCents : priceFor(service, vehicleType);
+  // Mini vans are quoted on request, so the service itself has no online price.
+  const baseCents = quotedVehicle(vehicleType) ? null : selectedPackage ? selectedPackage.priceCents : priceFor(service, vehicleType);
   const addOnCents = selectedAddOns.reduce((sum, item) => sum + (item?.priceCents || 0), 0);
   return {
     selectedPackage,
@@ -127,11 +152,12 @@ export function bookingCartSelection(
     const service = selectedServices[index];
     const selection = bookingSelection(service, vehicleType, choice.service_package, choice.addons);
     for (const addOn of selection.selectedAddOns) {
-      if (upgradeIds.has(addOn.id))
+      const group = addOnGroup(addOn.id);
+      if (upgradeIds.has(group))
         throw new Error(`${addOn.name} is already included as an upgrade. Choose it only once.`);
-      if (selectedServices.some((item) => item.slug === addOn.id))
+      if (selectedServices.some((item) => item.slug === group))
         throw new Error(`${addOn.name} is already selected as a service. Remove the duplicate upgrade.`);
-      upgradeIds.add(addOn.id);
+      upgradeIds.add(group);
     }
     return { service, ...selection };
   });
@@ -143,6 +169,7 @@ export function bookingCartSelection(
     knownCents: items.reduce((sum, item) => sum + item.knownCents, 0),
     durationMinutes: items.reduce((sum, item) => sum + appointmentMinutes(item.service), 0),
     requiresQuote: items.some((item) => item.totalCents === null || consultationService(item.service)),
+    vehicleDepositCents: quotedVehicle(vehicleType) ? MINIVAN_DEPOSIT_CENTS : 0,
   };
 }
 
@@ -166,15 +193,18 @@ export function depositBaseCents(items: Array<{ service: Service; baseCents: num
  * (on its priced part) when the card is taken on the booking page.
  */
 export function selfServiceDepositCents(
-  selection: { items: Array<{ service: Service; baseCents: number | null; knownCents: number }>; requiresQuote: boolean },
+  selection: { items: Array<{ service: Service; baseCents: number | null; knownCents: number }>; requiresQuote: boolean; vehicleDepositCents?: number },
   percent: number,
   payFirst: boolean,
 ) {
+  // A mini van carries its own fixed deposit, taken with the card form on the booking page like other quoted bookings.
+  if (selection.vehicleDepositCents) return payFirst ? selection.vehicleDepositCents : 0;
   if (percent <= 0 || (selection.requiresQuote && !payFirst)) return 0;
   return Math.round((depositBaseCents(selection.items) * percent) / 100);
 }
 
 export function vehicleSizeLabel(slug: string | undefined, value: string): string {
   if (!value) return "Choose a size";
+  if (value === "Minivan") return "Mini Van";
   return value === "SUV" ? "Mid Size" : value === "Truck" ? "Full Size" : "Sedan";
 }

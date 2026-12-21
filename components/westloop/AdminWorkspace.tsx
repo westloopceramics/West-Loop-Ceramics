@@ -129,6 +129,7 @@ export function AdminWorkspace({
     [customerArchiveVersion, setCustomerArchiveVersion] = useState(0);
   const canArchiveCustomers = ["owner", "admin"].includes(user.role);
   const archivedCustomers = params.get("archived") === "1";
+  const junkLeads = section === "leads" && params.get("junk") === "1";
   const archivedBookings = section === "bookings" && Boolean(data.archivedBookings);
   const bookingView = s(data.bookingView) || (archivedBookings ? "archived" : params.get("status") || params.get("view") || (params.get("search") || params.get("id") ? "all" : "active"));
   function bookingViewHref(view: string) {
@@ -1235,6 +1236,11 @@ export function AdminWorkspace({
       )}
       {section === "customers" && canArchiveCustomers && <SquareCustomerHistory onImported={refreshCustomers} refreshKey={customerArchiveVersion} />}
       {section === "leads" && <>
+        <nav className="filter-tabs" aria-label="Enquiry lists">
+          <Link href="/admin/leads" className={!junkLeads ? "active" : undefined} aria-current={!junkLeads ? "page" : undefined}>Enquiries</Link>
+          <Link href="/admin/leads?junk=1" className={junkLeads ? "active" : undefined} aria-current={junkLeads ? "page" : undefined}>Junk</Link>
+        </nav>
+        {junkLeads && <p className="small-note">Leads marked as junk are kept here, out of the working list. Change a lead’s status to move it back.</p>}
         <StudioSnapshot items={[{label:"Enquiries in view",value:list.length},{label:"New",value:list.filter(r=>r.status==="new").length},{label:"Won",value:list.filter(r=>r.status==="won").length},{label:"Callbacks requested",value:list.filter(r=>r.call_customer).length}]}/>
         <StudioCollection kind="leads" cards={list.map(r=>({id:s(r.id),title:s(r.name)||"New enquiry",subtitle:s(r.source)||"Source unknown",badge:status(r.status==="won"?"sold":r.status),facts:[{label:"Phone",value:r.phone?<a href={"tel:"+s(r.phone)}>{s(r.phone)}</a>:"Not provided"},{label:"Email",value:r.email?<a href={"mailto:"+s(r.email)}>{s(r.email)}</a>:"Not provided"}],content:<>
           {!!r.call_customer&&<span className="status-pill">Callback requested</span>}

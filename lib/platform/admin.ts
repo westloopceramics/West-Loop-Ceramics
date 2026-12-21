@@ -32,7 +32,7 @@ import { enqueue, enqueueBooking } from "./outbox";
 import { createCheckout } from "../integrations/payments";
 import { squareRevenueStatus, syncSquarePayments } from "../integrations/square-reporting";
 import { saveAttribution } from "./attribution";
-import { leadStreams, type Session, type Service, type BookingSnapshot, type Customer, type Row } from "./types";
+import { leadStatuses, leadStreams, type Session, type Service, type BookingSnapshot, type Customer, type Row } from "./types";
 const uuid = z.uuid();
 const txt = z.string().trim().max(2000);
 const asset = z
@@ -156,7 +156,7 @@ export async function adminData(
         "SELECT c.*,(SELECT count(*)::int FROM wl.messages m WHERE m.campaign_id=c.id AND m.status='sent') sent,(SELECT count(*)::int FROM wl.messages m WHERE m.campaign_id=c.id AND m.status IN ('failed','uncertain')) failed FROM wl.campaigns c ORDER BY created_at DESC LIMIT 100",
       ),
       today: await query(
-        "SELECT b.id,b.reference,b.service_name,b.start_minute,b.duration_minutes,b.status,b.assigned_to,c.first_name||' '||c.last_name customer_name,v.year||' '||v.make||' '||v.model vehicle_label,COALESCE((SELECT string_agg(e.name, ', ' ORDER BY e.name) FROM wl.employee_job_assignments a JOIN wl.employees e ON e.id=a.employee_id WHERE a.booking_id=b.id),u.name) detailer_name FROM wl.bookings b JOIN wl.customers c ON c.id=b.customer_id LEFT JOIN wl.vehicles v ON v.id=b.vehicle_id LEFT JOIN wl.users u ON u.id=b.assigned_to WHERE booking_date=$1 AND c.archived_at IS NULL ORDER BY start_minute",
+        "SELECT b.id,b.reference,b.service_name,b.start_minute,b.duration_minutes,b.status,b.assigned_to,c.first_name||' '||c.last_name customer_name,concat_ws(' ',v.year,NULLIF(v.color,''),v.make,v.model) vehicle_label,COALESCE((SELECT string_agg(e.name, ', ' ORDER BY e.name) FROM wl.employee_job_assignments a JOIN wl.employees e ON e.id=a.employee_id WHERE a.booking_id=b.id),u.name) detailer_name FROM wl.bookings b JOIN wl.customers c ON c.id=b.customer_id LEFT JOIN wl.vehicles v ON v.id=b.vehicle_id LEFT JOIN wl.users u ON u.id=b.assigned_to WHERE booking_date=$1 AND c.archived_at IS NULL ORDER BY start_minute",
         [(await import("./types")).dateToday()],
       ),
       operations: (await query(
@@ -241,7 +241,7 @@ export async function adminData(
       appointments: await query(
         `SELECT b.id,b.reference,b.booking_date,b.start_minute,b.duration_minutes,b.status,b.service_name,${staff ? "" : "b.price_cents,"}b.location,b.notes,
           c.first_name||' '||c.last_name customer_name,c.phone,
-          concat_ws(' ',v.year,v.make,v.model) vehicle
+          concat_ws(' ',v.year,NULLIF(v.color,''),v.make,v.model) vehicle
          FROM wl.bookings b
          JOIN wl.customers c ON c.id=b.customer_id
          JOIN wl.vehicles v ON v.id=b.vehicle_id
@@ -326,8 +326,8 @@ export async function adminData(
   if (section === "leads")
     return {
       rows: await query(
-        `SELECT l.*,a.source,a.lead_stream,a.campaign,${recordTagsSql("lead","l")},COALESCE((SELECT jsonb_agg(x) FROM (SELECT body,created_at FROM wl.timeline WHERE lead_id=l.id ORDER BY created_at DESC LIMIT 8) x),'[]'::jsonb) activity FROM wl.leads l LEFT JOIN wl.attributions a ON a.id=l.attribution_id WHERE l.origin<>'booking' AND ($4::uuid IS NULL OR EXISTS(SELECT 1 FROM wl.lead_tags lt JOIN wl.crm_tags t ON t.id=lt.tag_id WHERE lt.lead_id=l.id AND t.id=$4 AND t.archived_at IS NULL)) AND (l.name||' '||l.email||' '||l.phone) ILIKE $1 ORDER BY l.created_at DESC LIMIT $2 OFFSET $3`,
-        ["%" + search + "%", limit, offset,p.get("tag")?uuid.parse(p.get("tag")):null],
+        `SELECT l.*,a.source,a.lead_stream,a.campaign,${recordTagsSql("lead","l")},COALESCE((SELECT jsonb_agg(x) FROM (SELECT body,created_at FROM wl.timeline WHERE lead_id=l.id ORDER BY created_at DESC LIMIT 8) x),'[]'::jsonb) activity FROM wl.leads l LEFT JOIN wl.attributions a ON a.id=l.attribution_id WHERE l.origin<>'booking' AND (l.status='junk')=$5 AND ($4::uuid IS NULL OR EXISTS(SELECT 1 FROM wl.lead_tags lt JOIN wl.crm_tags t ON t.id=lt.tag_id WHERE lt.lead_id=l.id AND t.id=$4 AND t.archived_at IS NULL)) AND (l.name||' '||l.email||' '||l.phone) ILIKE $1 ORDER BY l.created_at DESC LIMIT $2 OFFSET $3`,
+        ["%" + search + "%", limit, offset,p.get("tag")?uuid.parse(p.get("tag")):null,p.get("junk")==="1"],
       ),
       tags:await crmTags(),
       team,
@@ -413,7 +413,7 @@ export async function adminData(
       section === "calendar" ? 0 : offset,
     );
     const rows = await query(
-      `SELECT ${fields},c.first_name||' '||c.last_name customer_name,c.phone,v.year||' '||v.make||' '||v.model vehicle ${base} ORDER BY b.booking_date DESC,b.start_minute LIMIT $${args.length - 1} OFFSET $${args.length}`,
+      `SELECT ${fields},c.first_name||' '||c.last_name customer_name,c.phone,concat_ws(' ',v.year,NULLIF(v.color,''),v.make,v.model) vehicle ${base} ORDER BY b.booking_date DESC,b.start_minute LIMIT $${args.length - 1} OFFSET $${args.length}`,
       args,
     );
     return {
@@ -1042,14 +1042,7 @@ export async function adminAction(action: string, raw: unknown, user: Session) {
         name: z.string().min(2).max(160),
         email: z.union([z.email(), z.literal("")]),
         phone: z.string().max(30),
-        status: z.enum([
-          "new",
-          "contacted",
-          "qualified",
-          "booked",
-          "won",
-          "lost",
-        ]),
+        status: z.enum(leadStatuses),
         notes: txt,
         call_customer: z.boolean().optional(),
         source: z.string().max(100),
@@ -1088,8 +1081,8 @@ export async function adminAction(action: string, raw: unknown, user: Session) {
           attributionId,
         ],
       );
-      if((l.call_customer !== undefined || ["contacted","booked","won","lost"].includes(l.status)))
-        await q("UPDATE wl.leads SET call_customer=$2 WHERE id=$1",[leadId,["contacted","booked","won","lost"].includes(l.status)?false:l.call_customer]);
+      if((l.call_customer !== undefined || ["contacted","booked","won","lost","junk"].includes(l.status)))
+        await q("UPDATE wl.leads SET call_customer=$2 WHERE id=$1",[leadId,["contacted","booked","won","lost","junk"].includes(l.status)?false:l.call_customer]);
     });
   }
   if (action === "convert_lead") {

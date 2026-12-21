@@ -73,7 +73,7 @@ export async function bookingReceipt(id: string): Promise<BookingReceipt | null>
   const [rows, provider] = await Promise.all([
     query<ReceiptRow>(
       `SELECT b.id,b.reference,b.status,b.service_name,b.booking_date,b.start_minute,b.location,
-        b.price_cents,b.deposit_cents,v.year||' '||v.make||' '||v.model vehicle,
+        b.price_cents,b.deposit_cents,concat_ws(' ',v.year,NULLIF(v.color,''),v.make,v.model) vehicle,
         COALESCE((SELECT SUM(amount_cents) FROM wl.booking_discounts WHERE booking_id=b.id),0)::int discount_cents,
         COALESCE(b.price_cents IS NULL OR b.service_snapshot->>'pricing_mode'='quote'
           OR b.service_snapshot->>'slug'='ceramic-coating'

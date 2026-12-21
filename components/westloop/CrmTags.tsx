@@ -16,5 +16,5 @@ export function CrmTagLibrary({tags}:{tags:CrmTag[]}){
 export function LeadOutcome({id}:{id:string}){
  const router=useRouter(),[busy,setBusy]=useState(false),[error,setError]=useState("");
  async function update(outcome:string){setBusy(true);setError("");try{await action("lead_outcome",{id,outcome});router.refresh();}catch(e){setError(e instanceof Error?e.message:"Could not update lead.");}finally{setBusy(false);}}
- return <div className="lead-outcomes"><select aria-label="Record lead outcome" value="" disabled={busy} onChange={e=>void update(e.target.value)}><option value="">{busy?"Saving…":"Record outcome…"}</option><option value="call_again">No answer → Call again</option><option value="contacted">Contacted</option><option value="sold">Sold</option><option value="lost">Not interested</option></select>{error&&<p role="alert">{error}</p>}</div>;
+ return <div className="lead-outcomes"><select aria-label="Record lead outcome" value="" disabled={busy} onChange={e=>void update(e.target.value)}><option value="">{busy?"Saving…":"Record outcome…"}</option><option value="call_again">No answer → Call again</option><option value="contacted">Contacted</option><option value="sold">Sold</option><option value="lost">Not interested</option><option value="junk">Junk</option></select>{error&&<p role="alert">{error}</p>}</div>;
 }

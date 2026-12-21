@@ -519,4 +519,22 @@ UPDATE wl.messages SET
  dedupe_key=replace(dedupe_key,':reminder:',':reminder:48h:')
  WHERE purpose='reminder' AND dedupe_key NOT LIKE '%:reminder:48h:%' AND EXISTS(SELECT 1 FROM migration);
 
+-- Leads the studio doesn't want are kept as "junk" so they leave the working list without being deleted.
+ALTER TABLE wl.leads DROP CONSTRAINT IF EXISTS leads_status_check;
+ALTER TABLE wl.leads ADD CONSTRAINT leads_status_check CHECK(status IN ('new','contacted','qualified','booked','won','lost','junk'));
+
+-- Owner-requested coating packages. Prices stay editable in the admin afterwards.
+WITH migration AS (
+ INSERT INTO wl.migrations(version) VALUES(13) ON CONFLICT DO NOTHING RETURNING version
+), base AS (SELECT COALESCE(MAX(sort_order),0) AS n FROM wl.services)
+INSERT INTO wl.services(id,name,slug,category,description,price_cents,duration_minutes,includes,pricing_mode,sort_order,image_url,suv_extra_cents,truck_extra_cents)
+SELECT v.id::uuid,v.name,v.slug,'Surface protection',v.description,v.price,v.duration,v.includes::jsonb,v.mode,base.n+v.pos,v.image,v.suv,v.truck
+FROM (VALUES
+ ('20000000-0000-4000-8000-000000000001','Glass Coating Package','glass-coating','A hydrophobic coating for the windshield and glass, for clearer visibility in rain and easier cleaning.',22000,60,'["Glass decontamination and polish", "Hydrophobic glass coating", "Windshield and windows"]','fixed',1,'/brand/photography/ceramic-coating.webp',0,0),
+ ('20000000-0000-4000-8000-000000000002','Wheel Coating Package','wheel-coating','A heat-resistant coating for wheel faces that keeps brake dust from bonding and makes wheels easier to clean.',25000,120,'["Wheel decontamination", "Wheel face coating", "Easier brake dust cleanup"]','fixed',2,'/brand/photography/exterior-detail.webp',0,0),
+ ('20000000-0000-4000-8000-000000000003','Interior Coating Package','interior-coating','Protection for leather, fabric, and interior surfaces against stains, spills, and wear. Price depends on vehicle size.',27500,120,'["Interior surface preparation", "Leather and fabric protection", "Stain and spill resistance"]','starting',3,'/brand/photography/interior-detail.webp',5000,10000)
+) AS v(id,name,slug,description,price,duration,includes,mode,pos,image,suv,truck), base
+WHERE EXISTS(SELECT 1 FROM migration)
+ON CONFLICT(slug) DO NOTHING;
+
 `;

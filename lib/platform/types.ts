@@ -179,6 +179,7 @@ export const leadStatuses = [
   "booked",
   "won",
   "lost",
+  "junk",
 ] as const;
 export const channels = [
   "Google Ads",

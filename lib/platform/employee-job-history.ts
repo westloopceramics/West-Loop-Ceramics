@@ -75,7 +75,7 @@ export async function employeeJobHistory(raw: unknown, user: Session): Promise<E
   const jobs = await query<HistoryJob>(
     `SELECT b.id,b.reference,b.booking_date,b.start_minute,b.duration_minutes,b.status,b.service_name,b.service_id,b.assigned_to,
        b.price_cents,b.tip_cents,b.tip_recipient_employee_id,c.first_name||' '||c.last_name customer_name,
-       concat_ws(' ',v.year,v.make,v.model) vehicle,
+       concat_ws(' ',v.year,NULLIF(v.color,''),v.make,v.model) vehicle,
        COALESCE((SELECT SUM(p.amount_cents-p.refunded_cents) FROM wl.payments p WHERE p.booking_id=b.id AND p.status IN ('paid','partially_refunded','refunded')),0)::int paid_cents,
        COALESCE((SELECT jsonb_agg(jsonb_build_object('id',li.id,'service_id',li.service_id,'name',li.name,'quantity',li.quantity,'unit_price_cents',li.unit_price_cents,'quote_pending',li.quote_pending) ORDER BY CASE WHEN li.kind='base_service' THEN 0 ELSE 1 END,li.created_at,li.id)
          FROM wl.booking_line_items li WHERE li.booking_id=b.id),'[]'::jsonb) line_items
