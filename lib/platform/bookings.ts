@@ -12,6 +12,7 @@ import { hash, AppError, receiptToken } from "./auth";
 import { saveAttribution, attributionSchema } from "./attribution";
 import { enqueue, enqueueBooking } from "./outbox";
 import { metaEvent } from "../integrations/providers";
+import type { MetaClient } from "../integrations/meta-client";
 import { squareEnvironment } from "../integrations/square-reporting";
 import { businessHoursForDay } from "./business-hours";
 import { bookingCartSelection, selfServiceDepositCents, vehicleTypes } from "../booking-options";
@@ -260,7 +261,7 @@ export async function bookingDepositQuote(value: unknown) {
   await validateSlot(q, input.date, input.start_minute, { duration_minutes: selection.durationMinutes }, s);
   return { existing: false, deposit_cents: publicDepositCents(selection, s, provider) };
 }
-export async function createBooking(value: unknown, admin = false, options: { prepaid?: PrepaidDeposit } = {}) {
+export async function createBooking(value: unknown, admin = false, options: { prepaid?: PrepaidDeposit; meta?: MetaClient } = {}) {
   const input = bookingInput.parse(value);
   if (!admin && (input.lead_id || input.admin_sale)) throw new AppError("Invalid booking request.");
   const fingerprint = hash(JSON.stringify(input)),
@@ -502,6 +503,9 @@ export async function createBooking(value: unknown, admin = false, options: { pr
         JSON.stringify({ value_cents: price, currency: "USD" }),
       ],
     );
+    // Kept for Meta server events sent later, when the payment comes through.
+    if (!admin && options.meta && Object.keys(options.meta).length)
+      await q("UPDATE wl.bookings SET meta_client=$2::jsonb WHERE id=$1", [id, JSON.stringify(options.meta)]);
     if (prepaid) {
       // Pay-first: the authorized deposit is linked now and captured right after
       // this transaction. Notifications wait for the captured payment, so no
@@ -519,11 +523,13 @@ export async function createBooking(value: unknown, admin = false, options: { pr
       channel: "meta",
       recipient: s.meta_dataset_id || s.meta_pixel_id,
       body: JSON.stringify(
-        metaEvent("Schedule", "booking:" + id, {
+        // "Lead" with the same event ID as the browser pixel, so Meta counts it once.
+        metaEvent("Lead", "booking:" + id, {
           email: input.email,
           phone: input.phone,
           value: price,
           url: siteUrl() + "/booking",
+          client: admin ? undefined : options.meta,
         }),
       ),
       customerId,

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { AppError, hash } from "./auth";
 import { query } from "./db";
 import { bookingDepositQuote, bookingInput, createBooking } from "./bookings";
+import type { MetaClient } from "../integrations/meta-client";
 import { paymentProvider, secret } from "./settings";
 import {
   abandonPrepaidBooking,
@@ -33,10 +34,10 @@ export async function squareCardConfig() {
  * Pay-first booking: authorize the deposit, create the booking, then capture.
  * A customer is only charged for an appointment that was actually reserved.
  */
-export async function createPrepaidBooking(value: unknown, card: CardPayment) {
+export async function createPrepaidBooking(value: unknown, card: CardPayment, meta?: MetaClient) {
   const quote = await bookingDepositQuote(value);
   // Retries of an already-saved request, and bookings with no deposit, never touch the card.
-  if (quote.existing || quote.deposit_cents <= 0) return { ...(await createBooking(value)), deposit_paid: false };
+  if (quote.existing || quote.deposit_cents <= 0) return { ...(await createBooking(value, false, { meta })), deposit_paid: false };
   const input = bookingInput.parse(value);
   const paymentRowId = randomUUID();
   const authorization = await authorizeSquareDeposit({
@@ -52,6 +53,7 @@ export async function createPrepaidBooking(value: unknown, card: CardPayment) {
   let created: Awaited<ReturnType<typeof createBooking>>;
   try {
     created = await createBooking(value, false, {
+      meta,
       prepaid: { payment_row_id: paymentRowId, square_payment_id: authorization.id, amount_cents: quote.deposit_cents },
     });
   } catch (error) {

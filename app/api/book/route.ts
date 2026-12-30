@@ -6,6 +6,7 @@ import { AppError } from "@/lib/platform/auth";
 import { rateLimit, assertOrigin, requestIP } from "@/lib/platform/auth";
 import { apiError, readJson } from "@/lib/platform/http";
 import { processOutbox } from "@/lib/platform/worker";
+import { metaClient } from "@/lib/integrations/meta-client";
 export const runtime = "nodejs";
 export async function POST(request: Request) {
   try {
@@ -20,10 +21,12 @@ export async function POST(request: Request) {
       source_id: z.string().min(8).max(512),
       verification_token: z.string().max(4096).optional(),
     }).optional().parse(body?.payment);
+    const attribution = (body?.attribution || {}) as { fbclid?: unknown };
+    const meta = metaClient(request, typeof attribution.fbclid === "string" ? attribution.fbclid : "");
     let depositPaid = false;
     let result: Awaited<ReturnType<typeof createBooking>>;
     if (card) {
-      const prepaid = await createPrepaidBooking(body, card);
+      const prepaid = await createPrepaidBooking(body, card, meta);
       depositPaid = prepaid.deposit_paid;
       result = prepaid;
     } else {
@@ -33,7 +36,7 @@ export async function POST(request: Request) {
         if (!quote.existing && quote.deposit_cents > 0)
           throw new AppError("Add your card to pay the deposit and confirm this appointment.", 402);
       }
-      result = await createBooking(body);
+      result = await createBooking(body, false, { meta });
     }
     bookingSaved = true;
     const b = result.booking;

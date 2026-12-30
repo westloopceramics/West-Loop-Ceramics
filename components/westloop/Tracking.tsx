@@ -127,13 +127,14 @@ export function visitor() {
 
 export function track(name: string, metadata: Record<string, unknown> = {}) {
   if (typeof window === "undefined") return;
-  const info = visitor();
+  const info = visitor(),
+    id = crypto.randomUUID();
   void fetch("/api/events", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     keepalive: true,
     body: JSON.stringify({
-      id: crypto.randomUUID(),
+      id,
       name,
       ...info,
       device:
@@ -158,14 +159,21 @@ export function track(name: string, metadata: Record<string, unknown> = {}) {
     booking_started: "InitiateCheckout",
     phone_clicked: "Contact",
   };
-  if (map[name]) w.wlPixel?.("track", map[name], {});
+  // The server sends the same event with this ID, and Meta counts it once.
+  if (map[name]) w.wlPixel?.("track", map[name], {}, { eventID: id });
 }
 
-// Meta "Lead" for a contact enquiry that the server accepted. Bookings send their
-// own Lead (and Purchase on payment) through confirmedConversion.
-export function enquiryLead() {
-  if (typeof window === "undefined") return;
-  (window as TrackingWindow).wlPixel?.("track", "Lead", { content_category: "enquiry" });
+// Meta "Lead" for a contact enquiry that the server accepted, with the event ID
+// the server uses too. Bookings send their own Lead (and Purchase on payment)
+// through confirmedConversion.
+export function enquiryLead(leadId: string) {
+  if (typeof window === "undefined" || !leadId) return;
+  (window as TrackingWindow).wlPixel?.(
+    "track",
+    "Lead",
+    { content_category: "enquiry" },
+    { eventID: "lead:" + leadId },
+  );
 }
 
 const sent = new Set<string>();

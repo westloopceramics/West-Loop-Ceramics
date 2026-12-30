@@ -224,6 +224,7 @@ ALTER TABLE wl.square_invoices ADD COLUMN IF NOT EXISTS retired_at timestamptz;
 CREATE UNIQUE INDEX IF NOT EXISTS wl_square_invoice_order ON wl.square_invoices(environment,order_id) WHERE order_id<>'';
 ALTER TABLE wl.bookings ADD COLUMN IF NOT EXISTS manual_tip_cents integer;
 ALTER TABLE wl.bookings ADD COLUMN IF NOT EXISTS square_tip_cents integer NOT NULL DEFAULT 0;
+ALTER TABLE wl.bookings ADD COLUMN IF NOT EXISTS meta_client jsonb;
 UPDATE wl.bookings SET manual_tip_cents=tip_cents WHERE manual_tip_cents IS NULL;
 ALTER TABLE wl.bookings ALTER COLUMN manual_tip_cents SET DEFAULT 0;
 ALTER TABLE wl.bookings ALTER COLUMN manual_tip_cents SET NOT NULL;

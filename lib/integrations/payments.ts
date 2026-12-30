@@ -6,6 +6,7 @@ import { secret, settings, siteUrl } from "../platform/settings";
 import { bookingById } from "../platform/bookings";
 import { enqueue, enqueueBooking } from "../platform/outbox";
 import { metaEvent } from "./providers";
+import { storedMetaClient } from "./meta-client";
 import { consultationService, legacyConsultationSlug } from "../service-families";
 import type { Booking, BusinessSettings } from "../platform/types";
 import { syncJobSquareTips } from "./square-invoice-ledger";
@@ -347,11 +348,13 @@ async function completePayment(
       // studio now, once, without sending the customer a request message.
       await enqueueBooking(q, b, s, token, "booking_request", "", ["email"], "business");
       const customer = (await q<{ email: string; phone: string }>("SELECT email,phone FROM wl.customers WHERE id=$1", [b.customer_id])).rows[0];
+      const client = storedMetaClient((await q<{ meta_client: unknown }>("SELECT meta_client FROM wl.bookings WHERE id=$1", [b.id])).rows[0]?.meta_client);
       await enqueue(q, {
         key: "meta:booking:" + b.id,
         channel: "meta",
         recipient: s.meta_dataset_id || s.meta_pixel_id,
-        body: JSON.stringify(metaEvent("Schedule", "booking:" + b.id, { ...customer, value: b.price_cents, url: siteUrl() + "/booking" })),
+        // "Lead" with the same event ID as the browser pixel, so Meta counts it once.
+        body: JSON.stringify(metaEvent("Lead", "booking:" + b.id, { ...customer, value: b.price_cents, url: siteUrl() + "/booking", client })),
         customerId: b.customer_id,
         bookingId: b.id,
       });
@@ -380,6 +383,11 @@ async function completePayment(
         ...c,
         value: p.amount_cents,
         url: siteUrl() + "/booking/confirmation",
+        client: p.booking_id
+          ? storedMetaClient(
+              (await q<{ meta_client: unknown }>("SELECT meta_client FROM wl.bookings WHERE id=$1", [p.booking_id])).rows[0]?.meta_client,
+            )
+          : undefined,
       }),
     ),
     customerId: p.customer_id,

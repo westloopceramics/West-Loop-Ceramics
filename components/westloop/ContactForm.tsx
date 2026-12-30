@@ -19,7 +19,7 @@ export function ContactForm() {
       });
       const result = await r.json();
       if (!r.ok) throw new Error(result.error);
-      enquiryLead();
+      enquiryLead(String(result.id || ""));
       setStatus({ kind: "success", message: "Your enquiry has been received. We’ll reply using the contact details you shared." });
       form.reset();
     } catch (e) {

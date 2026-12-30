@@ -1,6 +1,7 @@
 import { settings, secret, siteUrl } from "../platform/settings";
 import { hash } from "../platform/auth";
 import type { Message } from "../platform/types";
+import type { MetaClient } from "./meta-client";
 
 export class NotConnected extends Error {}
 async function post(url: string, init: RequestInit) {
@@ -143,7 +144,7 @@ export async function deliver(m: Message) {
           "Content-Type": "application/json",
           Authorization: "Bearer " + token,
         },
-        body: JSON.stringify({ data: [JSON.parse(m.body)] }),
+        body: JSON.stringify(metaPayload([JSON.parse(m.body)])),
       },
     );
     if (!result.events_received)
@@ -152,23 +153,71 @@ export async function deliver(m: Message) {
   }
   throw new NotConnected("Provider is not connected.");
 }
+// Set META_TEST_EVENT_CODE to see server events in Events Manager > Test events.
+function metaPayload(data: unknown[]) {
+  const testCode = (process.env.META_TEST_EVENT_CODE || "").trim();
+  return { data, ...(testCode ? { test_event_code: testCode } : {}) };
+}
+// Sends events straight to Meta, for high-volume browsing events that are not
+// worth an outbox row. Does nothing until the Conversions API token is set.
+export async function sendMetaEvents(events: unknown[]) {
+  const s = await settings(),
+    token = await secret("meta_token"),
+    pixel = s.meta_dataset_id || s.meta_pixel_id;
+  if (!token || !pixel || !events.length) return;
+  await post(
+    "https://graph.facebook.com/" +
+      (process.env.META_API_VERSION || "v23.0") +
+      "/" +
+      pixel +
+      "/events",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + token,
+      },
+      body: JSON.stringify(metaPayload(events)),
+    },
+  );
+}
 export function metaEvent(
   name: string,
   eventId: string,
-  input: { email: string; phone: string; value: number | null; url: string },
+  input: {
+    email?: string;
+    phone?: string;
+    value: number | null;
+    url: string;
+    client?: MetaClient;
+    customData?: Record<string, unknown>;
+  },
 ) {
+  const email = (input.email || "").toLowerCase().trim(),
+    digits = (input.phone || "").replace(/\D/g, ""),
+    // Meta matches phone numbers with the country code; this is a US business.
+    phone = digits.length === 10 ? "1" + digits : digits,
+    c = input.client || {};
+  const customData = {
+    ...(input.customData || {}),
+    ...(input.value == null ? {} : { value: input.value / 100, currency: "USD" }),
+  };
   return {
     event_name: name,
     event_id: eventId,
     event_time: Math.floor(Date.now() / 1000),
-    action_source: "website",
+    // Events with no visitor's browser behind them (admin entries, webhooks for
+    // older bookings) are not website events to Meta.
+    action_source: c.ua ? "website" : "system_generated",
     event_source_url: input.url,
     user_data: {
-      em: [hash(input.email.toLowerCase().trim())],
-      ph: [hash(input.phone.replace(/\D/g, ""))],
+      ...(email ? { em: [hash(email)] } : {}),
+      ...(phone ? { ph: [hash(phone)] } : {}),
+      ...(c.ip ? { client_ip_address: c.ip } : {}),
+      ...(c.ua ? { client_user_agent: c.ua } : {}),
+      ...(c.fbp ? { fbp: c.fbp } : {}),
+      ...(c.fbc ? { fbc: c.fbc } : {}),
     },
-    ...(input.value == null
-      ? {}
-      : { custom_data: { value: input.value / 100, currency: "USD" } }),
+    ...(Object.keys(customData).length ? { custom_data: customData } : {}),
   };
 }

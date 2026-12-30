@@ -8,6 +8,8 @@ import { apiError, readJson } from "@/lib/platform/http";
 import { settings } from "@/lib/platform/settings";
 import { enqueue } from "@/lib/platform/outbox";
 import { processOutbox } from "@/lib/platform/worker";
+import { metaEvent } from "@/lib/integrations/providers";
+import { metaClient, metaPageUrl } from "@/lib/integrations/meta-client";
 export async function POST(request: Request) {
   try {
     assertOrigin(request);
@@ -46,6 +48,22 @@ export async function POST(request: Request) {
           subject: "New enquiry from " + b.name,
           body: b.email + "\n" + b.phone + "\n" + b.notes,
         });
+      // Same event ID as the browser pixel's Lead, so Meta counts the enquiry once.
+      await enqueue(q, {
+        key: "meta:lead:" + id,
+        channel: "meta",
+        recipient: s.meta_dataset_id || s.meta_pixel_id,
+        body: JSON.stringify(
+          metaEvent("Lead", "lead:" + id, {
+            email: b.email,
+            phone: b.phone,
+            value: null,
+            url: metaPageUrl(request),
+            client: metaClient(request, b.attribution.fbclid),
+            customData: { content_category: "enquiry" },
+          }),
+        ),
+      });
     });
     after(() =>
       processOutbox(5)

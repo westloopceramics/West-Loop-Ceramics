@@ -1,9 +1,18 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { z } from "zod";
 import { transaction } from "@/lib/platform/db";
 import { saveAttribution, attributionSchema } from "@/lib/platform/attribution";
 import { assertOrigin, requestIP, rateLimit } from "@/lib/platform/auth";
 import { apiError, readJson } from "@/lib/platform/http";
+import { metaEvent, sendMetaEvents } from "@/lib/integrations/providers";
+import { metaClient, metaPageUrl } from "@/lib/integrations/meta-client";
+// The browser events the Meta Pixel also sends, with the same event ID.
+const metaNames: Partial<Record<string, string>> = {
+  page_view: "PageView",
+  service_view: "ViewContent",
+  booking_started: "InitiateCheckout",
+  phone_clicked: "Contact",
+};
 const input = z.object({
   id: z.uuid(),
   name: z.enum([
@@ -36,6 +45,17 @@ export async function POST(request: Request) {
         [e.id, e.name, e.session_id, aid, e.device, JSON.stringify(e.metadata)],
       );
     });
+    const metaName = metaNames[e.name];
+    if (metaName) {
+      const event = metaEvent(metaName, e.id, {
+        value: null,
+        url: metaPageUrl(request, e.metadata.path),
+        client: metaClient(request, e.attribution.fbclid),
+      });
+      // Only browser events go to Meta, never an event with no visitor's browser.
+      if (event.action_source === "website")
+        after(() => sendMetaEvents([event]).catch(() => {}));
+    }
     return NextResponse.json({ ok: true });
   } catch (e) {
     return apiError(e);
