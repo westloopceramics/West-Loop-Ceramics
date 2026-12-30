@@ -1,6 +1,6 @@
 "use client";
 import { useState, type FormEvent } from "react";
-import { visitor } from "./Tracking";
+import { enquiryLead, visitor } from "./Tracking";
 import styles from "./ContactForm.module.css";
 export function ContactForm() {
   const [status, setStatus] = useState<{ kind: "success" | "error"; message: string } | null>(null),
@@ -19,6 +19,7 @@ export function ContactForm() {
       });
       const result = await r.json();
       if (!r.ok) throw new Error(result.error);
+      enquiryLead();
       setStatus({ kind: "success", message: "Your enquiry has been received. We’ll reply using the contact details you shared." });
       form.reset();
     } catch (e) {

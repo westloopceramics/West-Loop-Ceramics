@@ -9,6 +9,9 @@ import { defaultSettings } from "./seed";
 import type { BusinessSettings } from "./types";
 import { z } from "zod";
 import { resolveBusinessName } from "../brand";
+// West Loop Ceramics Meta Pixel, from Meta's setup instructions (Dec 28, 2026).
+// META_PIXEL_ID or a saved admin value still takes precedence.
+export const WEST_LOOP_META_PIXEL_ID = "1716329276529097";
 
 const optionalUrl = z.union([
   z.literal(""),
@@ -112,7 +115,7 @@ export async function settings(): Promise<BusinessSettings> {
     google_ads_label: process.env.GOOGLE_ADS_CONVERSION_LABEL || "",
     google_ads_phone_label:
       process.env.GOOGLE_ADS_PHONE_CONVERSION_LABEL || "",
-    meta_pixel_id: process.env.META_PIXEL_ID || "",
+    meta_pixel_id: process.env.META_PIXEL_ID || WEST_LOOP_META_PIXEL_ID,
     email_from: process.env.EMAIL_FROM || process.env.RESEND_FROM_EMAIL || "",
     telegram_chat_id: process.env.TELEGRAM_CHAT_ID || "",
     telegram_thread_id: process.env.TELEGRAM_MESSAGE_THREAD_ID || "",

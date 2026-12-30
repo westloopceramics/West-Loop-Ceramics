@@ -161,6 +161,13 @@ export function track(name: string, metadata: Record<string, unknown> = {}) {
   if (map[name]) w.wlPixel?.("track", map[name], {});
 }
 
+// Meta "Lead" for a contact enquiry that the server accepted. Bookings send their
+// own Lead (and Purchase on payment) through confirmedConversion.
+export function enquiryLead() {
+  if (typeof window === "undefined") return;
+  (window as TrackingWindow).wlPixel?.("track", "Lead", { content_category: "enquiry" });
+}
+
 const sent = new Set<string>();
 const conversionKey = (conversion: PendingConversion) =>
   (conversion.paid ? "payment:" : "booking:") + conversion.id;
